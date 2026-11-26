@@ -2,19 +2,23 @@
 import assert from 'node:assert';
 import { test } from 'node:test';
 import {
+  heardBetween,
   historyScore,
+  profilesOf,
   rerank,
   signalOf,
+  similarity,
   skipStreak,
   tasteScore,
+  type Profile,
   type Signal,
 } from './smartShuffleOrder.ts';
 
-const v = (...n: number[]) => Float32Array.from(n);
+const v = (...n: number[]): Profile => ({ sound: Float32Array.from(n), feel: null });
 const calm = v(1, 0.1);
 const loud = v(-1, 0.1);
-const stay = (vec: Float32Array): Signal => ({ vec, weight: 1 });
-const skip = (vec: Float32Array): Signal => ({ vec, weight: -1 });
+const stay = (track: Profile): Signal => ({ track, weight: 1 });
+const skip = (track: Profile): Signal => ({ track, weight: -1 });
 
 test('a stay pulls similar tracks forward and a skip pushes them back', () => {
   const signals = [skip(loud), stay(calm)];
@@ -92,13 +96,65 @@ test('with no signals the order is the random one', () => {
   assert.equal(tasteScore(calm, []), 0);
 });
 
+test('a lone weak or old signal counts for less than a strong new one', () => {
+  const strong = tasteScore(loud, [{ track: loud, weight: -1 }]);
+  const weak = tasteScore(loud, [{ track: loud, weight: -0.5 }]);
+  assert.ok(strong < weak && weak < 0);
+  const old = tasteScore(calm, [stay(calm), skip(v(0, 1)), skip(v(0, 1))]);
+  assert.ok(old < tasteScore(calm, [stay(calm)]));
+});
+
+test('the same feeling counts for more than the same sound', () => {
+  const track = (sound: number[], feel: [number, number]): Profile => ({
+    sound: Float32Array.from(sound),
+    feel,
+  });
+  const liked = track([1, 0], [1, 1]);
+  const sameFeel = track([0, 1], [1, 1]);
+  const sameSound = track([1, 0], [-1, -1]);
+  assert.ok(similarity(liked, sameFeel) > similarity(liked, sameSound));
+  // When one side has no feel, sound is all that counts.
+  assert.equal(similarity(v(1, 0), liked), 1);
+});
+
+test('profiles centre the sound and put feel in library z-scores', () => {
+  const p = profilesOf([
+    { id: 1, sound: [2, 0], feel: [0, 10] },
+    { id: 2, sound: [0, 0], feel: [4, 30] },
+    { id: 3, sound: [1, 3], feel: null },
+  ]);
+  assert.deepEqual([...p.get(1)!.sound], [1, -1]);
+  assert.deepEqual(p.get(1)!.feel, [-1, -1]);
+  assert.deepEqual(p.get(2)!.feel, [1, 1]);
+  assert.equal(p.get(3)!.feel, null);
+  assert.equal(profilesOf([]).size, 0);
+});
+
 test('what counts as a stay and a skip, and how strongly', () => {
-  assert.equal(signalOf(120, 200, true), 1);
-  const early = signalOf(4, 200, true);
-  const late = signalOf(50, 200, true);
+  // Seconds heard, playhead position, duration, went to next.
+  assert.equal(signalOf(100, 100, 200, true), 1);
+  // A long track is a stay after 90 seconds of it.
+  assert.equal(signalOf(90, 95, 600, true), 1);
+  const early = signalOf(4, 4, 200, true);
+  const late = signalOf(50, 50, 200, true);
   assert.ok(early !== null && late !== null && early < late && late < 0);
   // Picking another song from a list is not a skip.
-  assert.equal(signalOf(10, 200, false), null);
-  assert.equal(signalOf(80, 200, true), null);
-  assert.equal(signalOf(0, 0, true), null);
+  assert.equal(signalOf(10, 10, 200, false), null);
+  assert.equal(signalOf(80, 80, 200, true), null);
+  assert.equal(signalOf(0, 0, 0, true), null);
+});
+
+test('jumping around to judge a track counts the seconds heard, not where it ended', () => {
+  // Sampled 10 s each at 20%, 50% and 80%, then pressed next: a skip.
+  const sampled = signalOf(30, 170, 200, true);
+  assert.ok(sampled !== null && sampled < 0);
+  // Jumped near the end and let it run out after 25 s: not a stay, not a skip.
+  assert.equal(signalOf(25, 200, 200, true), null);
+});
+
+test('a seek adds no listening time, a pause adds at most one tick gap', () => {
+  assert.equal(heardBetween(10, 11, 1), 1);
+  assert.equal(heardBetween(40, 160, 1), 1);
+  assert.equal(heardBetween(160, 40, 1), 0);
+  assert.equal(heardBetween(10, 130, 600), 10);
 });

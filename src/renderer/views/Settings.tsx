@@ -1657,6 +1657,7 @@ const Settings: React.FC = () => {
                         onChange={e => {
                           setMoodLyricsState(e.target.checked);
                           setMoodUseLyrics(e.target.checked);
+                          refreshSmartShuffle();
                         }}
                         inputProps={{ 'aria-labelledby': 'switch-list-label-mood-lyrics' }}
                         sx={{

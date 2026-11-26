@@ -1,21 +1,30 @@
 /**
- * Smart Shuffle's ordering: a shuffle that leans toward tracks sounding like
- * the ones the listener stayed on and away from the ones they skipped, and
- * leans harder the longer they keep skipping. Pure, so
+ * Smart Shuffle's ordering: a shuffle that leans toward tracks that feel and
+ * sound like the ones the listener stayed on and away from the ones they
+ * skipped, and leans harder the longer they keep skipping. Pure, so
  * smartShuffleOrder.check.ts runs it under Node.
  *
- * A track is its MusiCNN embedding (moodFeatures.ts) with the library's mean
- * taken off. On one listener's labels, the five nearest tracks by that measure
- * shared the listener's mood quadrant 46% of the time, against 26% by chance.
+ * A track is compared two ways: where it sits on the arousal x valence map
+ * (moodScore.ts, lyrics included), and its MusiCNN embedding (moodFeatures.ts)
+ * with the library's mean taken off. On one listener's labels, the five nearest
+ * tracks by the embedding shared the listener's mood quadrant 46% of the time,
+ * against 26% by chance.
  *
  * The numbers below were picked on simulated sessions over those labels
- * (November 2026): a listener who holds one mood skipped 18.4 of 30 tracks on a
- * plain shuffle and about 15.3 with these. A perfect similarity measure would
- * reach 12.5, so the measure, not this file, is what holds it back.
+ * (November 2026), with arousal and valence predicted out-of-fold so no label
+ * graded its own fit. A listener holding one mood skipped about 22 of 30
+ * tracks on a plain shuffle, 17.7 comparing sound alone, and 15.1 with feel.
  */
 
+export interface Profile {
+  /** MusiCNN embedding with the library mean taken off: how it sounds. */
+  sound: Float32Array;
+  /** Arousal and valence as library z-scores: how it feels. Null without mood outputs. */
+  feel: readonly [number, number] | null;
+}
+
 export interface Signal {
-  vec: Float32Array;
+  track: Profile;
   /** Above zero for a stay, below for a skip; the size is how sure the signal is. */
   weight: number;
 }
@@ -55,26 +64,72 @@ export function cosine(a: Float32Array, b: Float32Array): number {
   return aa && bb ? dot / Math.sqrt(aa * bb) : 0;
 }
 
-/** Above zero: closer to what was stayed on than to what was skipped. `signals` runs oldest to newest. */
-export function tasteScore(vec: Float32Array, signals: Signal[]): number {
+/** Share of `similarity` that comes from feel rather than sound. */
+const FEEL_WEIGHT = 0.7;
+/**
+ * In library standard deviations. Wide on purpose: "nearer is better" across
+ * the whole map beat a tight "same spot or nothing" (1.5 and under) in simulation.
+ */
+const FEEL_SPREAD = 3;
+
+/** -1..1. */
+export function similarity(a: Profile, b: Profile): number {
+  const sound = cosine(a.sound, b.sound);
+  if (!a.feel || !b.feel) return sound;
+  const d2 = (a.feel[0] - b.feel[0]) ** 2 + (a.feel[1] - b.feel[1]) ** 2;
+  const feel = 2 * Math.exp(-d2 / (2 * FEEL_SPREAD ** 2)) - 1;
+  return FEEL_WEIGHT * feel + (1 - FEEL_WEIGHT) * sound;
+}
+
+/** Z-scores make both mood axes spread alike, so a map distance means the same in any library. */
+export function profilesOf<K>(
+  rows: { id: K; sound: number[]; feel: readonly [number, number] | null }[]
+): Map<K, Profile> {
+  if (!rows.length) return new Map();
+  const mean = new Float64Array(rows[0].sound.length);
+  for (const { sound } of rows) sound.forEach((x, i) => (mean[i] += x / rows.length));
+  const felt = rows.flatMap(r => (r.feel ? [r.feel] : []));
+  const axis = (k: 0 | 1) => {
+    const m = felt.reduce((s, f) => s + f[k], 0) / (felt.length || 1);
+    const sd = Math.sqrt(felt.reduce((s, f) => s + (f[k] - m) ** 2, 0) / (felt.length || 1));
+    return (x: number) => (x - m) / (sd || 1);
+  };
+  const [za, zv] = [axis(0), axis(1)];
+  return new Map(
+    rows.map(r => [
+      r.id,
+      {
+        sound: Float32Array.from(r.sound, (x, i) => x - mean[i]),
+        feel: r.feel ? ([za(r.feel[0]), zv(r.feel[1])] as const) : null,
+      },
+    ])
+  );
+}
+
+/**
+ * Above zero: closer to what was stayed on than to what was skipped.
+ * `signals` runs oldest to newest. Dividing by at least one keeps a lone weak or
+ * old signal weak.
+ */
+export function tasteScore(track: Profile, signals: Signal[]): number {
   let like = 0;
   let likeWeights = 0;
   let skip = 0;
   let skipWeights = 0;
   signals.forEach((s, i) => {
     const age = signals.length - 1 - i;
-    const similarity = cosine(vec, s.vec);
+    const sim = similarity(track, s.track);
     if (s.weight > 0) {
       const w = LIKE_DECAY ** age * s.weight;
-      like += w * similarity;
+      like += w * sim;
       likeWeights += w;
     } else {
       const w = SKIP_DECAY ** age * -s.weight;
-      skip += w * similarity;
+      skip += w * sim;
       skipWeights += w;
     }
   });
-  return (likeWeights ? like / likeWeights : 0) - (skipWeights ? skip / skipWeights : 0);
+  return like / Math.max(likeWeights, 1) - skip / Math.max(skipWeights, 1);
 }
 
 export function skipStreak(signals: Signal[]): number {
@@ -88,7 +143,7 @@ export interface TrackHistory {
   skips: number;
 }
 
-// ponytail: how much a track's own record counts beside how it sounds, where
+// ponytail: how much a track's own record counts beside how it feels and sounds, where
 // taste runs about -1..1. A guess: no listening history existed to fit it on.
 // Spotify's skip-prediction challenge found past skips the strongest predictor,
 // so raise it once there is data to check against.
@@ -104,19 +159,19 @@ export function historyScore(history: TrackHistory | null | undefined): number {
 
 /**
  * `items` in shuffled order, with the next ones reordered best first: WINDOW of
- * them, doubled for each skip in a row. A track without a vector or a record is
+ * them, doubled for each skip in a row. A track without a profile or a record is
  * neutral. Everything past that keeps its place.
  */
 export function rerank<T>(
   items: T[],
-  vecOf: (_item: T) => Float32Array | null | undefined,
+  profileOf: (_item: T) => Profile | null | undefined,
   signals: Signal[],
   historyOf: (_item: T) => TrackHistory | null | undefined = () => null
 ): T[] {
   const reach = WINDOW * 2 ** Math.min(skipStreak(signals), MAX_DOUBLINGS);
   const scored = items.slice(0, reach).map(item => {
-    const vec = vecOf(item);
-    const taste = vec ? tasteScore(vec, signals) : 0;
+    const profile = profileOf(item);
+    const taste = profile ? tasteScore(profile, signals) : 0;
     return { item, score: taste + HISTORY_WEIGHT * historyScore(historyOf(item)) };
   });
   // Array.prototype.sort is stable, so equal scores keep their shuffled order.
@@ -124,16 +179,33 @@ export function rerank<T>(
   return [...scored.map(e => e.item), ...items.slice(reach)];
 }
 
+/** Ticks run about once a second while playing; a longer gap is a pause, and a seek during it isn't listening. */
+const MAX_TICK_GAP = 10;
+
+/** Capped at the time that passed, so a seek forward adds nothing. */
+export function heardBetween(from: number, to: number, elapsed: number): number {
+  return Math.max(0, Math.min(to - from, elapsed, MAX_TICK_GAP));
+}
+
+// ponytail: 90 s is a guess at "held on to it"; fit it once listening history
+// records seconds heard alongside the verdict.
+const STAY_SECONDS = 90;
+
 /**
- * What leaving a track says, as a signal weight. Staying past half is a full
- * stay, whether or not it played out. Leaving in the first 30% by pressing next
- * is a skip, stronger the sooner it came: a track dropped in three seconds was
- * rejected, one dropped at 25% was given a chance. Anything else says nothing.
+ * Seconds heard decide it, not where the playhead was: a listener who isn't
+ * sold jumps around to judge a track. A track that played out after a short
+ * listen is neither a stay nor a skip.
  */
-export function signalOf(position: number, duration: number, wentToNext: boolean): number | null {
+export function signalOf(
+  heard: number,
+  position: number,
+  duration: number,
+  wentToNext: boolean
+): number | null {
   if (!(duration > 0)) return null;
-  const heard = position / duration;
-  if (heard >= 0.5) return 1;
-  if (heard < 0.3 && wentToNext) return -(1 - heard / 0.6);
+  const stayAt = Math.min(duration / 2, STAY_SECONDS);
+  if (heard >= stayAt) return 1;
+  const playedOut = position >= duration - 2;
+  if (wentToNext && !playedOut && heard < stayAt * 0.6) return -(1 - heard / (stayAt * 1.2));
   return null;
 }

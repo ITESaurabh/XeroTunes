@@ -99,6 +99,8 @@ fs.mkdirSync(at('music', 'Album'), { recursive: true });
 fs.writeFileSync(at('music', 'a.mp3'), '');
 fs.writeFileSync(at('music', 'Album', 'B.FLAC'), '');
 fs.writeFileSync(at('music', 'cover.jpg'), '');
+// A child that can't be read must not take the whole folder offline.
+fs.symlinkSync(at('music', 'nowhere'), at('music', 'gone'), 'junction');
 fs.mkdirSync(at('empty'));
 fs.mkdirSync(at('art'));
 fs.writeFileSync(at('art', 'cover.jpg'), '');
@@ -107,13 +109,15 @@ const { online, offline } = readFolders(
   [at('music'), at('empty'), at('art'), at('unplugged')].map(Uri => ({ Uri })),
   ['.mp3', '.flac']
 );
-assert.deepStrictEqual([...online.keys()], [at('music')]);
+assert.deepStrictEqual([...online.keys()], [at('music'), at('empty'), at('art')]);
 assert.deepStrictEqual(
   online.get(at('music')).sort(),
   [at('music', 'Album', 'B.FLAC'), at('music', 'a.mp3')].sort()
 );
-// Empty is an unmounted share, art-only has no music to lose, unplugged throws.
-assert.deepStrictEqual(offline, [at('empty'), at('art'), at('unplugged')]);
+// A readable folder with no music had it deleted, so its tracks must go.
+assert.deepStrictEqual(online.get(at('empty')), []);
+assert.deepStrictEqual(online.get(at('art')), []);
+assert.deepStrictEqual(offline, [at('unplugged')]);
 fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log('library rules: all checks passed');

@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Changed Smart Shuffle to judge a song by how long you listened to it, not by where you left it.
+- Changed Smart Shuffle to favour songs with a similar mood, from their sound and lyrics, over songs that only sound alike.
+
+### Fixed
+
+- Fixed deleted songs staying in the library when their music folder was empty or had a subfolder that couldn't be read, and empty folders showing as Offline.
+
 ## [0.66.0-beta.1] - 2026-11-22
 
 ### Added

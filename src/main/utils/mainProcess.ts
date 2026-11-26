@@ -2051,7 +2051,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     return rows;
   });
 
-  // Same unreadable-or-empty rule as readFolders; async so a dead network share can't hang main.
+  // Same unreadable rule as readFolders; async so a dead network share can't hang main.
   ipcMain.handle('check-music-folders', async () => {
     const folders = db.prepare('SELECT Id, Uri FROM MusicFolder').all() as {
       Id: number;
@@ -2060,7 +2060,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     const offline = await Promise.all(
       folders.map(f =>
         fs.promises.readdir(f.Uri).then(
-          entries => entries.length === 0,
+          () => false,
           () => true
         )
       )

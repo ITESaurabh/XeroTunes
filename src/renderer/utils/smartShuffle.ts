@@ -1,13 +1,23 @@
 /**
  * Smart Shuffle: records which tracks the listener stays on and skips, and
  * while smart shuffle is on reorders what is coming up to match
- * (smartShuffleOrder.ts). Needs Mood analysis, whose stored embeddings are the
- * measure of "sounds like".
+ * (smartShuffleOrder.ts). Needs Mood analysis, whose stored results are the
+ * measure of "feels and sounds like".
  */
 import { useEffect, useRef, useSyncExternalStore, type Dispatch } from 'react';
-import { getSettings, PLAYBACK_TICK_EVENT } from './LocStoreUtil';
+import { getMoodUseLyrics, getSettings, PLAYBACK_TICK_EVENT } from './LocStoreUtil';
+import { moodOf, type LyricFeatures } from './moodScore';
 import { queuedAround } from './queueOps';
-import { MAX_SIGNALS, rerank, signalOf, type Signal, type TrackHistory } from './smartShuffleOrder';
+import {
+  heardBetween,
+  MAX_SIGNALS,
+  profilesOf,
+  rerank,
+  signalOf,
+  type Profile,
+  type Signal,
+  type TrackHistory,
+} from './smartShuffleOrder';
 import type { AppAction, AppState } from './store';
 
 const { ipcRenderer } = window.require('electron');
@@ -27,6 +37,8 @@ let enabled = read().shuffle;
 const listeners = new Set<() => void>();
 
 export function refreshSmartShuffle(): void {
+  // The lyrics switch changes how tracks feel, so profiles reload on the next reorder.
+  loadedAt = 0;
   const next = read();
   recommending = next.recommending;
   if (next.shuffle === enabled) return;
@@ -61,29 +73,42 @@ export function useSmartShuffleChosen(): boolean {
   return useSyncExternalStore(subscribe, () => enabled && chosen);
 }
 
-// ---- track vectors ------------------------------------------------------------
+// ---- track profiles -----------------------------------------------------------
 
 type Id = string | number;
-let vectors = new Map<Id, Float32Array>();
+let profiles = new Map<Id, Profile>();
 let loadedAt = 0;
 let loading: Promise<void> | null = null;
 
-// ponytail: every analysed track's embedding is held in memory, about 800 kB per
+type StoredMood = Record<string, number | undefined> & { lyrics?: LyricFeatures | null };
+
+// ponytail: every analysed track's profile is held in memory, about 800 kB per
 // thousand tracks. Fetch only the queue's if a 50k-track library makes that matter.
-async function loadVectors(): Promise<void> {
-  const rows = (await ipcRenderer.invoke('get-mood-embeddings')) as { Id: Id; Emb: string }[];
-  const raw = rows.map(r => ({ id: r.Id, emb: JSON.parse(r.Emb) as number[] }));
-  if (!raw.length) return;
-  const mean = new Float64Array(raw[0].emb.length);
-  for (const { emb } of raw) emb.forEach((x, i) => (mean[i] += x / raw.length));
-  vectors = new Map(raw.map(({ id, emb }) => [id, Float32Array.from(emb, (x, i) => x - mean[i])]));
+async function loadProfiles(): Promise<void> {
+  const rows = (await ipcRenderer.invoke('get-mood-embeddings')) as {
+    Id: Id;
+    Emb: string;
+    Mood?: string | null;
+  }[];
+  const lyrics = getMoodUseLyrics();
+  profiles = profilesOf(
+    rows.map(r => {
+      const f = r.Mood ? (JSON.parse(r.Mood) as StoredMood) : null;
+      const m = f?.happy != null ? moodOf(f, lyrics ? f.lyrics : null) : null;
+      return {
+        id: r.Id,
+        sound: JSON.parse(r.Emb) as number[],
+        feel: m && ([m.arousal, m.valence] as const),
+      };
+    })
+  );
 }
 
-/** Loads once, and again when a track has no vector yet and a minute has passed (the scan may have reached it). */
-async function vectorsFor(ids: Id[]): Promise<Map<Id, Float32Array>> {
-  const stale = Date.now() - loadedAt > 60_000 && ids.some(id => !vectors.has(id));
+/** Loads once, and again when a track has no profile yet and a minute has passed (the scan may have reached it). */
+async function profilesFor(ids: Id[]): Promise<Map<Id, Profile>> {
+  const stale = Date.now() - loadedAt > 60_000 && ids.some(id => !profiles.has(id));
   if (!loadedAt || stale) {
-    loading ??= loadVectors()
+    loading ??= loadProfiles()
       .catch(err => console.error('smart shuffle: could not load mood data', err))
       .finally(() => {
         loadedAt = Date.now();
@@ -91,7 +116,7 @@ async function vectorsFor(ids: Id[]): Promise<Map<Id, Float32Array>> {
       });
   }
   if (loading) await loading;
-  return vectors;
+  return profiles;
 }
 
 // ---- listening history -----------------------------------------------------------
@@ -144,29 +169,44 @@ const signals: Signal[] = [];
 const SEED_WEIGHT = 0.5;
 let seeded = false;
 
-function seed(known: Map<Id, Float32Array>): void {
+function seed(known: Map<Id, Profile>): void {
   if (seeded) return;
   seeded = true;
   if (signals.length) return;
   // Oldest first, as signals run.
   for (const id of [...seedIds].reverse()) {
-    const vec = known.get(id);
-    if (vec) signals.push({ vec, weight: SEED_WEIGHT });
+    const track = known.get(id);
+    if (track) signals.push({ track, weight: SEED_WEIGHT });
   }
 }
+
+/** `at` is the last tick's time in seconds, null before the first. */
+const fresh = (id: Id | null, index: number) => ({
+  id,
+  index,
+  position: 0,
+  duration: 0,
+  seconds: 0,
+  at: null as number | null,
+});
 
 /** Call once, from the app's root. */
 export function useSmartShuffle(state: AppState, dispatch: Dispatch<AppAction>): void {
   const stateRef = useRef(state);
   stateRef.current = state;
-  const heard = useRef({ id: null as Id | null, index: -1, position: 0, duration: 0 });
+  const heard = useRef(fresh(null, -1));
 
   useEffect(() => {
     const onTick = (e: Event) => {
       const { position, duration } = (e as CustomEvent<{ position: number; duration: number }>)
         .detail;
-      heard.current.position = position;
-      heard.current.duration = duration;
+      const h = heard.current;
+      const now = performance.now() / 1000;
+      // The first tick only marks the start: a track resumed mid-way wasn't heard up to there.
+      if (h.at !== null) h.seconds += heardBetween(h.position, position, now - h.at);
+      h.at = now;
+      h.position = position;
+      h.duration = duration;
     };
     window.addEventListener(PLAYBACK_TICK_EVENT, onTick);
     return () => window.removeEventListener(PLAYBACK_TICK_EVENT, onTick);
@@ -175,13 +215,13 @@ export function useSmartShuffle(state: AppState, dispatch: Dispatch<AppAction>):
   /** Puts what is coming up in taste order; `reaction` is the track just left, if it said anything. */
   const reorder = useRef(async (reaction?: { id: Id; weight: number }) => {
     const [known] = await Promise.all([
-      vectorsFor(stateRef.current.queue.map(t => t.Id)),
+      profilesFor(stateRef.current.queue.map(t => t.Id)),
       loadHistory(),
     ]);
     seed(known);
-    const vec = reaction && known.get(reaction.id);
-    if (reaction && vec) {
-      signals.push({ vec, weight: reaction.weight });
+    const track = reaction && known.get(reaction.id);
+    if (reaction && track) {
+      signals.push({ track, weight: reaction.weight });
       if (signals.length > MAX_SIGNALS) signals.shift();
     }
     // The queue may have moved on while the data loaded.
@@ -209,9 +249,14 @@ export function useSmartShuffle(state: AppState, dispatch: Dispatch<AppAction>):
   const queueIndex = state.queueIndex;
   useEffect(() => {
     const left = heard.current;
-    heard.current = { id: trackId, index: queueIndex, position: 0, duration: 0 };
+    heard.current = fresh(trackId, queueIndex);
     if (left.id == null || left.id === trackId || !recommending) return;
-    const weight = signalOf(left.position, left.duration, queueIndex === left.index + 1);
+    const weight = signalOf(
+      left.seconds,
+      left.position,
+      left.duration,
+      queueIndex === left.index + 1
+    );
     if (weight == null) return;
     // Remembered under any shuffle mode: the record is for every recommendation, not this one.
     remember(left.id, weight);

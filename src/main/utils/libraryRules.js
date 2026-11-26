@@ -99,39 +99,41 @@ function isUnderAnyRoot(uri, roots) {
   });
 }
 
+// Only the top folder's readdir throws, which readFolders reads as offline. An
+// unreadable child (dangling junction, System Volume Information) is skipped,
+// so its tracks drop instead of the whole folder going offline.
 function getAllSupportedFiles(dir, supportedFileTypes) {
   let results = [];
   const list = fs.readdirSync(dir);
   for (const file of list) {
     const filePath = path.join(dir, file);
-    if (fs.statSync(filePath).isDirectory()) {
-      results = results.concat(getAllSupportedFiles(filePath, supportedFileTypes));
-    } else {
-      const ext = path.extname(filePath).toLowerCase();
-      if (supportedFileTypes.includes(ext)) {
+    try {
+      if (fs.statSync(filePath).isDirectory()) {
+        results = results.concat(getAllSupportedFiles(filePath, supportedFileTypes));
+      } else if (supportedFileTypes.includes(path.extname(filePath).toLowerCase())) {
         results.push(filePath);
       }
+    } catch (err) {
+      console.warn('[scan] Skipped unreadable path:', filePath, err?.message || err);
     }
   }
   return results;
 }
 
-// An unreadable or empty folder is an unplugged drive or unmounted share, not
-// deleted music, so the scans keep its tracks.
+// An unreadable folder is an unplugged drive or dead share, not deleted music,
+// so the scans keep its tracks. A readable empty folder had its music deleted.
+// ponytail: an unmounted Linux fstab mount point (/mnt/nas) reads as an empty
+// folder, so a scan drops its tracks; check /proc/self/mounts if that bites.
 function readFolders(folders, supportedFileTypes) {
   const online = new Map();
   const offline = [];
   for (const folder of folders) {
     try {
-      const files = getAllSupportedFiles(folder.Uri, supportedFileTypes);
-      if (files.length) {
-        online.set(folder.Uri, files);
-        continue;
-      }
+      online.set(folder.Uri, getAllSupportedFiles(folder.Uri, supportedFileTypes));
     } catch (err) {
       console.warn('[scan] Folder unavailable:', folder.Uri, err?.message || err);
+      offline.push(folder.Uri);
     }
-    offline.push(folder.Uri);
   }
   return { online, offline };
 }

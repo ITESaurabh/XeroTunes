@@ -188,11 +188,12 @@ export function registerMoodIpc(mainWin: BrowserWindow): void {
     db.prepare('DELETE FROM TrackSignal').run();
   });
 
-  // json_extract returns the embedding as JSON text; smartShuffle.ts parses it.
+  // Both columns come back as JSON text; smartShuffle.ts parses them.
   ipcMain.handle('get-mood-embeddings', () =>
     db
       .prepare(
-        `SELECT Track.Id, json_extract(TrackMood.Features, '$.emb') AS Emb
+        `SELECT Track.Id, json_extract(TrackMood.Features, '$.emb') AS Emb,
+           json_remove(TrackMood.Features, '$.emb') AS Mood
          FROM Track JOIN TrackMood ON TrackMood.Key = ${TRACK_KEY}
          WHERE json_extract(TrackMood.Features, '$.emb') IS NOT NULL`
       )
