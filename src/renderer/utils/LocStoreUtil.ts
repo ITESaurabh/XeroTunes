@@ -267,6 +267,14 @@ export function setPauseOnAudioOutputChange(enabled: boolean): void {
   updateSettings({ playback: { ...getPlaybackSettings(), pauseOnAudioOutputChange: enabled } });
 }
 
+export function getSleepFadeOut(): boolean {
+  return getPlaybackSettings().sleepFadeOut;
+}
+
+export function setSleepFadeOut(enabled: boolean): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), sleepFadeOut: enabled } });
+}
+
 export const AUDIO_OUTPUT_DEVICE_EVENT = 'xt-audio-output-device-change';
 
 export const CAST_STOP_EVENT = 'xt-cast-stop';

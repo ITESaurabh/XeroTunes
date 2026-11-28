@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added a sleep timer to the player bar's More menu: stop after a set time, at the end of the song or at the end of the queue, with an optional 30-second fade out. When it stops it can also close the app, or put the computer to sleep, sign you out or shut it down after a 60-second countdown you can cancel.
+
 ### Changed
 
 - Changed Smart Shuffle to judge a song by how long you listened to it, not by where you left it.

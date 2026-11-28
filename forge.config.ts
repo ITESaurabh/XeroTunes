@@ -68,6 +68,7 @@ const config: ForgeConfig = {
     extendInfo: {
       NSMicrophoneUsageDescription:
         'XT Ambion surround sync listens to your speakers to line them up.',
+      NSAppleEventsUsageDescription: 'The sleep timer can sign you out or shut down your Mac when it ends.',
       LSMinimumSystemVersion: OS_FLOOR.macos,
     },
   },

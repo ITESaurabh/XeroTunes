@@ -9,6 +9,8 @@ interface XTKnobProps {
   step?: number;
   /** Diameter in px. */
   size?: number;
+  /** Where the white dot sits, out of 50. A large knob with text inside moves it onto the ring (44). */
+  dotRadius?: number;
   disabled?: boolean;
   onChange: (_value: number) => void;
   /** Fires when a drag ends or a key press changes the value. */
@@ -46,6 +48,7 @@ const XTKnob: React.FC<XTKnobProps> = ({
   max = 100,
   step = 1,
   size = 56,
+  dotRadius = 22,
   disabled = false,
   onChange,
   onChangeCommitted,
@@ -58,7 +61,7 @@ const XTKnob: React.FC<XTKnobProps> = ({
   const clamp = (v: number): number => Math.min(max, Math.max(min, Math.round(v / step) * step));
   const accent = disabled ? theme.palette.action.disabled : theme.palette.primary.main;
   const angle = START_DEG + ((value - min) / (max - min)) * SWEEP_DEG;
-  const [dotX, dotY] = polar(22, angle);
+  const [dotX, dotY] = polar(dotRadius, angle);
 
   const jumpTo = (next: number): void => {
     if (next === value) return;

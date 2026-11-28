@@ -43,6 +43,7 @@ export interface PlaybackSettings {
   surround: SurroundSettings;
   equalizer: EqualizerSettings;
   tempo: number;
+  sleepFadeOut: boolean;
 }
 
 /** Cast receivers run loud, so a device seen for the first time starts low. */
@@ -142,6 +143,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     surround: DEFAULT_SURROUND_SETTINGS,
     equalizer: DEFAULT_EQUALIZER_SETTINGS,
     tempo: 1,
+    sleepFadeOut: true,
   },
   library: {
     multiArtistSeparators: [',', '&'],

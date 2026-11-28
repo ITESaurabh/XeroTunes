@@ -69,6 +69,7 @@ import { registerArtistIpc } from '../ipc/artists';
 import { registerMoodIpc, resetRecommendationData } from '../ipc/mood';
 import { registerBackupIpc } from './backup';
 import { registerSourceIpc } from '../ipc/sources';
+import { registerPowerIpc } from '../ipc/power';
 import { schemeRoot, withoutAnyCredentials } from '../sources/registry';
 import {
   cancelSync,
@@ -3281,6 +3282,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
 
   registerArtistIpc(mainWin, () => readSettingsFile().artistImageFetchingEnabled);
   registerMoodIpc(mainWin);
+  registerPowerIpc(mainWin);
   registerBackupIpc(mainWin, {
     snapshotFavourites,
     restoreFavourites: restoreFavouritesFromBackup,

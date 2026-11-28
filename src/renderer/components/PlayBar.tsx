@@ -52,6 +52,8 @@ import {
   TEMPO_EVENT,
   getEqualizerSettings,
   getTempo,
+  getSleepFadeOut,
+  setSleepFadeOut,
 } from '../utils/LocStoreUtil';
 import { applyEqualizer, setEqualizerSink } from '../utils/equalizerEngine';
 import type { EqualizerSettings } from '../../config/equalizer';
@@ -94,6 +96,17 @@ import heart24Filled from '@iconify/icons-fluent/heart-24-filled';
 import bookmark24Regular from '@iconify/icons-fluent/bookmark-24-regular';
 import bookmark24Filled from '@iconify/icons-fluent/bookmark-24-filled';
 import queue24Regular from '@iconify/icons-fluent/apps-list-24-regular';
+import weatherMoon24Regular from '@iconify/icons-fluent/weather-moon-24-regular';
+import SleepTimerDialog from './SleepTimerDialog';
+import {
+  sleepGain,
+  sleepLabel,
+  sleepLeftMs,
+  stopsAtEnd,
+  type SleepAction,
+  type SleepTimer,
+} from '../utils/sleepTimer';
+import PowerCountdownDialog, { type PowerRequest } from './PowerCountdownDialog';
 import { Image } from 'mui-image';
 import { DEFAULT_AA, isTaggable } from '../../config/constants';
 import { coverRadius } from '../styles/listSx';
@@ -429,6 +442,41 @@ export default function PlayBar() {
   const [tempoOpen, setTempoOpen] = useState(false);
   const [tempo, setTempoState] = useState(() => getTempo());
   const tempoRef = useRef(tempo);
+  const [sleepTimer, setSleepTimer] = useState<SleepTimer | null>(null);
+  const sleepTimerRef = useRef(sleepTimer);
+  sleepTimerRef.current = sleepTimer;
+  const [sleepFadeOut, setSleepFadeOutState] = useState(() => getSleepFadeOut());
+  const sleepGainRef = useRef(1);
+  const isLastInQueueRef = useRef(false);
+  isLastInQueueRef.current = state.queueIndex >= state.queue.length - 1;
+  const [sleepAction, setSleepAction] = useState<SleepAction>('pause');
+  const sleepActionRef = useRef(sleepAction);
+  sleepActionRef.current = sleepAction;
+  const [sleepForce, setSleepForce] = useState(false);
+  const sleepForceRef = useRef(sleepForce);
+  sleepForceRef.current = sleepForce;
+  const [powerRequest, setPowerRequest] = useState<PowerRequest | null>(null);
+  const [sleepDialogOpen, setSleepDialogOpen] = useState(false);
+  // Back to pause once used, so a shutdown picked tonight can't carry over to a later timer.
+  const finishSleep = useCallback(() => {
+    setSleepTimer(null);
+    setPaused(true);
+    setSleepAction('pause');
+    setSleepForce(false);
+    const action = sleepActionRef.current;
+    if (action === 'quit') {
+      // Lets the pause fade finish first.
+      setTimeout(() => ipcRenderer.send('sleep-timer-quit'), 1000);
+    } else if (action !== 'pause') {
+      setPowerRequest({ action, force: sleepForceRef.current });
+      ipcRenderer.send('sleep-timer-show-window');
+    }
+  }, []);
+  // Stays on the finished song, rewound, instead of advancing.
+  const sleepStopAtEnd = useCallback(() => {
+    finishSleep();
+    if (!castingRef.current && audioRef.current) audioRef.current.currentTime = 0;
+  }, [finishSleep]);
 
   // ── Google Cast ────────────────────────────────────────────────────────────
   const [isCasting, setIsCasting] = useState(false);
@@ -668,7 +716,7 @@ export default function PlayBar() {
     muteVolumeRef.current = muteVolume;
     if (audioRef.current && !fadeIntervalRef.current) {
       const silent = muteVolume || castingRef.current;
-      audioRef.current.volume = silent ? 0 : volume / 100;
+      audioRef.current.volume = silent ? 0 : (volume / 100) * sleepGainRef.current;
       audioRef.current.muted = silent || surroundRef.current;
     }
   }, [volume, muteVolume]);
@@ -773,6 +821,11 @@ export default function PlayBar() {
     audio.onended = () => {
       // While casting, the device signals track end via cast-status, then cast-ended.
       if (castingRef.current) return;
+      // Handoff-4 job 2: crossfade swaps decks before `ended`; with it on, this check moves to the fade start.
+      if (stopsAtEnd(sleepTimerRef.current, isLastInQueueRef.current)) {
+        sleepStopAtEnd();
+        return;
+      }
       if (state.queue && state.queue.length > 0) {
         if (state.repeatMode === 'one') {
           audio.currentTime = 0;
@@ -830,6 +883,7 @@ export default function PlayBar() {
     startScrobbleWindow,
     swapToIdleDeck,
     gaplessNextUri,
+    sleepStopAtEnd,
   ]);
 
   useEffect(() => {
@@ -1029,7 +1083,7 @@ export default function PlayBar() {
         }
       }, FADE_INTERVAL_MS);
     } else {
-      const targetVol = muteVolumeRef.current ? 0 : volumeRef.current;
+      const targetVol = muteVolumeRef.current ? 0 : volumeRef.current * sleepGainRef.current;
       audio.volume = 0;
       // Resuming a live stream off its stale buffer plays however long you were
       // paused behind the broadcast; reloading snaps back to the live edge.
@@ -1046,6 +1100,52 @@ export default function PlayBar() {
       }, FADE_INTERVAL_MS);
     }
   }, [paused, songPath]);
+
+  // Clock time, not ticks: hidden, this runs about once a second, and muted it can run a
+  // minute late after 5 min hidden. Minutes timers stop here; song and queue timers on `ended`.
+  useEffect(() => {
+    if (!sleepTimer) {
+      // No volume write: a stop's pause fade restores it, and handleSleepSelect does on Off.
+      sleepGainRef.current = 1;
+      return;
+    }
+    const check = () => {
+      const audio = audioRef.current;
+      const trackLeftMs =
+        audio && Number.isFinite(audio.duration) && audio.duration > 0
+          ? ((audio.duration - audio.currentTime) / (audio.playbackRate || 1)) * 1000
+          : null;
+      const left = sleepLeftMs(sleepTimer, Date.now(), trackLeftMs, isLastInQueueRef.current);
+      const gain = sleepGain(left, sleepFadeOut);
+      const changed = gain !== sleepGainRef.current;
+      sleepGainRef.current = gain;
+      // The pause fade owns the volume while it runs; casting has its own volume.
+      if ((changed || gain < 1) && audio && !fadeIntervalRef.current && !castingRef.current) {
+        audio.volume = muteVolumeRef.current ? 0 : volumeRef.current * gain;
+      }
+      if (sleepTimer.kind === 'minutes' && left != null && left <= 0) {
+        finishSleep();
+      }
+    };
+    check();
+    // Visible, 4 steps a second keeps the ramp smooth.
+    const id = setInterval(check, 250);
+    return () => clearInterval(id);
+  }, [sleepTimer, sleepFadeOut, finishSleep]);
+
+  // Off or a new timer mid-fade restores the volume at once.
+  const handleSleepSelect = useCallback((next: SleepTimer | null) => {
+    const audio = audioRef.current;
+    if (sleepGainRef.current < 1 && audio && !fadeIntervalRef.current && !castingRef.current) {
+      audio.volume = muteVolumeRef.current ? 0 : volumeRef.current;
+    }
+    setSleepTimer(next);
+  }, []);
+
+  const handleSleepFadeOutChange = useCallback((next: boolean) => {
+    setSleepFadeOutState(next);
+    setSleepFadeOut(next);
+  }, []);
 
   const albumArtSrc = state.track?.AlbumArt
     ? `file:///${state.track.AlbumArt.replace(/\\/g, '/')}`
@@ -1699,6 +1799,10 @@ export default function PlayBar() {
   const castAdvanceRef = useRef<() => void>(() => undefined);
   castAdvanceRef.current = () => {
     if (!state.queue || state.queue.length === 0) return;
+    if (stopsAtEnd(sleepTimerRef.current, isLastInQueueRef.current)) {
+      sleepStopAtEnd();
+      return;
+    }
     if (state.repeatMode === 'one') {
       ipcRenderer.send('cast-control', { action: 'seek', value: 0 });
       ipcRenderer.send('cast-control', { action: 'play' });
@@ -2336,6 +2440,21 @@ export default function PlayBar() {
           </ListItemIcon>
           <ListItemText secondary={tempo !== 1 ? `${tempo}×` : undefined}>Tempo</ListItemText>
         </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setSleepDialogOpen(true);
+            handleCloseMenu();
+          }}
+        >
+          <ListItemIcon>
+            <Icon icon={weatherMoon24Regular} width={20} />
+          </ListItemIcon>
+          <ListItemText
+            secondary={sleepTimer ? sleepLabel(sleepTimer, Date.now(), sleepAction) : undefined}
+          >
+            Sleep timer
+          </ListItemText>
+        </MenuItem>
         <MenuItem onClick={handleOpenDeviceMenu}>
           <ListItemIcon>
             <Icon icon={speaker224Regular} width={20} />
@@ -2372,6 +2491,22 @@ export default function PlayBar() {
           </Alert>
         </Snackbar>
       </Portal>
+      <SleepTimerDialog
+        open={sleepDialogOpen}
+        onClose={() => setSleepDialogOpen(false)}
+        timer={sleepTimer}
+        onSelect={handleSleepSelect}
+        fadeOut={sleepFadeOut}
+        onFadeOutChange={handleSleepFadeOutChange}
+        isLive={isLive}
+        action={sleepAction}
+        onActionChange={setSleepAction}
+        force={sleepForce}
+        onForceChange={setSleepForce}
+        audioRef={audioRef}
+        songsLeft={Math.max(0, state.queue.length - state.queueIndex - 1)}
+      />
+      <PowerCountdownDialog request={powerRequest} onClose={() => setPowerRequest(null)} />
       <AudioOutputMenu
         anchorEl={deviceMenuAnchorEl}
         open={Boolean(deviceMenuAnchorEl)}
