@@ -165,8 +165,23 @@ const App = () => {
   }, [state.track, state.queueIndex]);
 
   const [changelogOpen, setChangelogOpen] = useState(false);
-  const showChangelog = useCallback(() => setChangelogOpen(true), []);
+  const [updatedTo, setUpdatedTo] = useState<string | null>(null);
+  const showChangelog = useCallback(() => {
+    setUpdatedTo(null);
+    setChangelogOpen(true);
+  }, []);
   useMenuCommands({ onShowChangelog: showChangelog });
+
+  useEffect(() => {
+    ipcRenderer
+      .invoke('take-update-notice')
+      .then((version: string | null) => {
+        if (!version) return;
+        setUpdatedTo(version);
+        setChangelogOpen(true);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useKeyboardShortcuts(
     [
@@ -194,6 +209,7 @@ const App = () => {
           open={changelogOpen}
           onClose={() => setChangelogOpen(false)}
           stableOnly={CHANNEL === 'stable'}
+          updatedTo={updatedTo}
         />
       </ThemeProvider>
     </QueryClientProvider>

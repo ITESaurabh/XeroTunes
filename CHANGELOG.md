@@ -7,6 +7,7 @@
 - Added sleep timer feature with advanced actions.
 - Added Crossfade and fade options to Settings > Playback > Crossfade.
 - Added ReplayGain with loudness target options to Settings > Playback
+- Added the Changelog on first launch after an update, so you can see what's new.
 
 ### Changed
 

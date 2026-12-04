@@ -18,9 +18,15 @@ interface ChangelogDialogProps {
   onClose: () => void;
   /** Stable users never ran the betas. */
   stableOnly?: boolean;
+  updatedTo?: string | null;
 }
 
-const ChangelogDialog: React.FC<ChangelogDialogProps> = ({ open, onClose, stableOnly = false }) => {
+const ChangelogDialog: React.FC<ChangelogDialogProps> = ({
+  open,
+  onClose,
+  stableOnly = false,
+  updatedTo,
+}) => {
   const { sendEventToMainProcess } = useIpc();
   const blocks = latestReleases(ALL, SHOWN_RELEASES, stableOnly);
 
@@ -52,7 +58,7 @@ const ChangelogDialog: React.FC<ChangelogDialogProps> = ({ open, onClose, stable
     <AppDialog
       open={open}
       onClose={onClose}
-      title="Changelog"
+      title={updatedTo ? 'Update successful' : 'Changelog'}
       actions={
         <>
           <Button
@@ -65,6 +71,11 @@ const ChangelogDialog: React.FC<ChangelogDialogProps> = ({ open, onClose, stable
       }
     >
       <Stack spacing={1}>
+        {updatedTo && (
+          <Typography variant="body1" sx={{ pb: 1 }}>
+            {`You're now on version ${updatedTo}. Here's what's new.`}
+          </Typography>
+        )}
         {blocks.map((block, i) => {
           if (block.kind === 'version')
             return (

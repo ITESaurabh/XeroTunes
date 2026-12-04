@@ -83,6 +83,7 @@ import { TRACK_ARTIST_NAMES, albumArtistNames } from '../db/fragments';
 import { cleanupOrphans } from '../db/cleanup';
 import { ScanMode, REPO_URL, isTaggable } from '../../config/constants';
 import { CHANNEL, IDENTITY } from '../../config/channel';
+import { compareVersions } from '../modules/updateCheck';
 import { isUnderAnyRoot } from './libraryRules';
 import { buildTrackIndex, matchFavourite } from './favouriteMatch';
 import { sameSongGroups } from './duplicateGroups';
@@ -414,6 +415,23 @@ export function registerSettingsIpc() {
       console.warn('Failed to remove firstrun file:', error);
     }
     event.returnValue = true;
+  });
+  // Fresh installs have no firstrun file, so they never get the notice. Files written
+  // before this have only `version`, the one onboarding ran on.
+  ipcMain.handle('take-update-notice', () => {
+    try {
+      const firstrun = JSON.parse(fs.readFileSync(FIRSTRUN_FILE, 'utf8'));
+      const last = firstrun.lastVersion ?? firstrun.version;
+      const current = app.getVersion();
+      if (last === current) return null;
+      fs.writeFileSync(
+        FIRSTRUN_FILE,
+        JSON.stringify({ ...firstrun, lastVersion: current }, null, 2)
+      );
+      return typeof last === 'string' && compareVersions(current, last) > 0 ? current : null;
+    } catch {
+      return null;
+    }
   });
 
   ipcMain.handle('factory-reset', (_event, { targets }: { targets?: ResetTarget[] }) => {
