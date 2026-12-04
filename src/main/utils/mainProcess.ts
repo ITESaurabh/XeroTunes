@@ -84,7 +84,8 @@ import { cleanupOrphans } from '../db/cleanup';
 import { ScanMode, REPO_URL, isTaggable } from '../../config/constants';
 import { CHANNEL, IDENTITY } from '../../config/channel';
 import { compareVersions } from '../modules/updateCheck';
-import { isUnderAnyRoot } from './libraryRules';
+import { isUnderAnyRoot, SUPPORTED_EXTENSIONS } from './libraryRules';
+import { watchFolders } from './folderWatch';
 import { buildTrackIndex, matchFavourite } from './favouriteMatch';
 import { sameSongGroups } from './duplicateGroups';
 import { parsePlaylistFile, writePlaylistFile } from './playlistFormats';
@@ -544,6 +545,13 @@ function animateOverlay(win: BrowserWindow, show: boolean, done?: () => void) {
       done?.();
     }
   }, 16);
+}
+
+let openPathsInMainWin: ((paths: string[]) => Promise<unknown>) | null = null;
+
+/** Drop and open-with: folders join the library, files play. A no-op until mainIpcs has run. */
+export function openPaths(paths: string[]): Promise<unknown> {
+  return openPathsInMainWin?.(paths) ?? Promise.resolve(null);
 }
 
 export default function mainIpcs(mainWin, overlayEntry: string) {
@@ -1129,6 +1137,33 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   );
 
   ipcMain.handle('full-rescan', () => refreshLibrary('full'));
+
+  // A running scan may have walked the folders before this change, so wait for it, not be refused.
+  let scanQueued = false;
+  function scanWhenFree() {
+    if (scanQueued) return;
+    scanQueued = true;
+    const tryScan = () => {
+      if (activeScanWorker) return void setTimeout(tryScan, 5000);
+      scanQueued = false;
+      spawnScanWorker('basic').catch(err => console.error('[scan] Error:', err));
+    };
+    tryScan();
+  }
+
+  // On focus too: a folder that was offline can only be watched once its drive is back.
+  function syncFolderWatch() {
+    const uris = readSettingsFile().library.watchFolders
+      ? (db.prepare('SELECT Uri FROM MusicFolder').all() as { Uri: string }[]).map(f => f.Uri)
+      : [];
+    watchFolders(uris, () => {
+      sendMessageToRendererProcess(mainWin, 'music-folders-changed', null);
+      scanWhenFree();
+    });
+  }
+  syncFolderWatch();
+  mainWin.on('focus', syncFolderWatch);
+  ipcMain.on('sync-folder-watch', syncFolderWatch);
 
   ipcMain.handle('reapply-artist-rules', () => spawnScanWorker('artists'));
 
@@ -2038,32 +2073,81 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       return { success: false, error: 'No folder selected' };
     }
 
-    const folderPath = result.filePaths[0];
-    const folderName = path.basename(folderPath);
-    const stats = fs.statSync(folderPath);
-    const itemsCount = fs.readdirSync(folderPath).length;
-
-    const stmt = db.prepare(
-      'INSERT INTO MusicFolder (Uri, Name, DateModified, ItemsCount, Version) VALUES (?, ?, ?, ?, ?)'
-    );
-    stmt.run(folderPath, folderName, stats.mtimeMs, itemsCount, 1);
+    const folder = insertMusicFolder(result.filePaths[0]);
+    syncFolderWatch();
 
     // Onboarding adds folders up front then scans once itself, so it opts out here.
     if (!opts?.skipScan) {
       spawnScanWorker('basic').catch(err => console.error('[add-folder] Scan error:', err));
     }
 
-    return {
-      success: true,
-      folder: {
-        Uri: folderPath,
-        Name: folderName,
-        DateModified: stats.mtimeMs,
-        ItemsCount: itemsCount,
-        Version: 1,
-      },
-    };
+    return { success: true, folder };
   });
+
+  function insertMusicFolder(folderPath: string) {
+    const folder = {
+      Uri: folderPath,
+      Name: path.basename(folderPath),
+      DateModified: fs.statSync(folderPath).mtimeMs,
+      ItemsCount: fs.readdirSync(folderPath).length,
+      Version: 1,
+    };
+    db.prepare(
+      'INSERT INTO MusicFolder (Uri, Name, DateModified, ItemsCount, Version) VALUES (?, ?, ?, ?, ?)'
+    ).run(folder.Uri, folder.Name, folder.DateModified, folder.ItemsCount, folder.Version);
+    return folder;
+  }
+
+  // A folder inside one the library already has would scan the same files twice.
+  openPathsInMainWin = async (paths: string[]) => {
+    const roots = (db.prepare('SELECT Uri FROM MusicFolder').all() as { Uri: string }[]).map(
+      f => f.Uri
+    );
+    const files: string[] = [];
+    let added = 0;
+    for (const p of paths) {
+      const stat = await fs.promises.stat(p).catch(() => null);
+      if (stat?.isDirectory()) {
+        if (isUnderAnyRoot(p, roots)) continue;
+        insertMusicFolder(p);
+        roots.push(p);
+        added++;
+      } else if (stat && SUPPORTED_EXTENSIONS.includes(path.extname(p).toLowerCase())) {
+        files.push(p);
+      }
+    }
+    if (added) {
+      syncFolderWatch();
+      sendMessageToRendererProcess(mainWin, 'library-updated', {});
+      scanWhenFree();
+    }
+    if (files.length) {
+      // The library row, when there is one, brings the cover and counts the play.
+      const known = db.prepare(`
+        SELECT
+          Track.Id,
+          Track.Title,
+          Track.Uri,
+          Track.AlbumArt,
+          Track.AlbumId,
+          ${TRACK_ARTIST_NAMES},
+          Album.Title AS AlbumTitle
+        FROM Track
+        LEFT JOIN Album ON Track.AlbumId = Album.Id
+        WHERE Track.Uri = ?
+        GROUP BY Track.Id
+      `);
+      sendMessageToRendererProcess(
+        mainWin,
+        'play-external-file',
+        files.map(f => known.get(f) ?? f)
+      );
+    }
+    return { added, played: files.length };
+  };
+  ipcMain.handle('open-paths', (_e, paths: unknown) =>
+    openPaths(Array.isArray(paths) ? paths.filter(p => typeof p === 'string') : [])
+  );
 
   ipcMain.handle('get-music-folders', () => {
     const rows = db.prepare('SELECT * FROM MusicFolder').all();
@@ -2274,6 +2358,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
 
   ipcMain.handle('remove-music-folder', (e, { Id }) => {
     db.prepare('DELETE FROM MusicFolder WHERE Id = ?').run(Id);
+    syncFolderWatch();
 
     // Dropped by "not under any root" rather than by the removed path: library
     // folders can nest, so a broader root may still cover these files.

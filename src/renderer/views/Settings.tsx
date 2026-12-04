@@ -69,6 +69,7 @@ import lockIcon from '@iconify/icons-fluent/lock-closed-24-regular';
 import crossfadeIcon from '@iconify/icons-fluent/arrow-swap-24-regular';
 import desktopIcon from '@iconify/icons-fluent/desktop-24-regular';
 import alertIcon from '@iconify/icons-fluent/alert-24-regular';
+import folderSyncIcon from '@iconify/icons-fluent/folder-sync-24-regular';
 import peekUpSmile from '../../assets/mascot/rei-peek-up-smile.png';
 import GnomeCloseIcon from 'svg-react-loader?name=GnomeCloseIcon!../../assets/icons/gnome-close.svg';
 import GnomeMinimizeIcon from 'svg-react-loader?name=GnomeMinimizeIcon!../../assets/icons/gnome-minimize.svg';
@@ -116,6 +117,8 @@ import {
   setMultiArtistSeparators,
   getMultiArtistExceptions,
   setMultiArtistExceptions,
+  getWatchFolders,
+  setWatchFolders,
   getThemeMode,
   getAllThemes,
   saveCustomTheme,
@@ -778,6 +781,7 @@ const Settings: React.FC = () => {
   const [resetExpanded, setResetExpanded] = React.useState<boolean>(false);
   const [overlayEnabled, setOverlayEnabledState] = React.useState<boolean>(getOverlayEnabled);
   const [startInVinyl, setStartInVinyl] = React.useState<boolean>(getStartInVinylMode);
+  const [watchFolders, setWatchFoldersState] = React.useState<boolean>(getWatchFolders);
   const [artistImageFetchEnabled, setArtistImageFetchEnabledState] = React.useState<boolean>(
     getArtistImageFetchingEnabled()
   );
@@ -2002,6 +2006,23 @@ const Settings: React.FC = () => {
             </ListItem>
             <SyncProgressPanel />
             <MusicSourcesSection />
+            <ListItem>
+              <ListItemIcon>
+                <Icon icon={folderSyncIcon} width={'2rem'} />
+              </ListItemIcon>
+              <ListItemText
+                primary="Watch music folders"
+                secondary="keeps and eye on the source for any changes. but its bit taxing on the compute."
+              />
+              <XTSwitch
+                checked={watchFolders}
+                onChange={e => {
+                  setWatchFoldersState(e.target.checked);
+                  setWatchFolders(e.target.checked);
+                }}
+                sx={{ mr: 0.5 }}
+              />
+            </ListItem>
             <ListItem>
               <ListItemIcon>
                 <Icon icon={duplicateIcon} width={'2rem'} />

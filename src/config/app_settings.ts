@@ -63,6 +63,8 @@ export interface LibrarySettings {
   multiArtistSeparators: string[];
   multiArtistExceptions: string[];
   downloadFolder: string;
+  /** Off by default: on Linux each subfolder takes an inotify watch, which a big library runs out of. */
+  watchFolders: boolean;
 }
 
 export interface FolderViewSettings {
@@ -163,6 +165,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     multiArtistSeparators: [',', '&'],
     multiArtistExceptions: ['AC/DC', '+/-'],
     downloadFolder: '',
+    watchFolders: false,
   },
   views: {
     folders: { viewMode: 'list', gridSize: 'medium' },

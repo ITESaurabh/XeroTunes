@@ -3,6 +3,7 @@ const fs = require('fs');
 const Database = require('better-sqlite3');
 const { cleanupOrphans } = require('../db/cleanup');
 const {
+  SUPPORTED_EXTENSIONS,
   applyLibrarySettings,
   splitArtists,
   isUnderAnyRoot,
@@ -600,7 +601,7 @@ async function handleScanRequest({ data }) {
   const dbPath = path.join(config.APP_CONF_FOLDER, 'data.db');
   const db = new Database(dbPath);
   db.pragma('journal_mode = WAL');
-  const supportedFileTypes = ['.mp3', '.wav', '.ogg', '.opus', '.aac', '.flac', '.webm', '.m4a'];
+  const supportedFileTypes = SUPPORTED_EXTENSIONS;
 
   try {
     let result;

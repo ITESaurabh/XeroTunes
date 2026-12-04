@@ -8,7 +8,7 @@ import { useNavigate, useRoutes } from 'react-router';
 import { createTheme, CssBaseline, responsiveFontSizes, ThemeProvider } from '@mui/material';
 import routes from './utils/routes';
 import { getBaseTheme } from '../config/theme';
-import { ipcRenderer } from 'electron';
+import { ipcRenderer, webUtils } from 'electron';
 import Titlebar from './components/Titlebar';
 import ErrorBoundary from './components/ErrorBoundary';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -91,6 +91,28 @@ const App = () => {
       window.removeEventListener('blur', handleBlur);
     };
   }, [dispatch]);
+
+  // File drags only, so dragging selected text into a field still works.
+  useEffect(() => {
+    const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+    const onDragOver = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      e.preventDefault();
+      const paths = [...e.dataTransfer!.files].map(f => webUtils.getPathForFile(f)).filter(Boolean);
+      if (paths.length) ipcRenderer.invoke('open-paths', paths).catch(() => undefined);
+    };
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, []);
 
   // Only the list keys: invalidating the whole cache would make every active view
   // refetch in parallel and flash empty states.

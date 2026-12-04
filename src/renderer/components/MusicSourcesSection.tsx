@@ -197,6 +197,12 @@ export default function MusicSourcesSection() {
   const [discovered, setDiscovered] = useState<Discovered[] | null>(null);
   const [scanning, setScanning] = useState(false);
 
+  const checkFolders = useCallback(() => {
+    invokeEventToMainProcess('check-music-folders', undefined)
+      .then(d => setOfflineFolders((d ?? []) as number[]))
+      .catch(() => undefined);
+  }, [invokeEventToMainProcess]);
+
   const refresh = useCallback(() => {
     invokeEventToMainProcess('get-music-folders', undefined)
       .then(d => setFolders(d as MusicFolder[]))
@@ -211,12 +217,20 @@ export default function MusicSourcesSection() {
     invokeEventToMainProcess('check-sources', undefined)
       .then(d => setStatuses((d ?? {}) as Record<number, SourceStatus>))
       .catch(() => undefined);
-    invokeEventToMainProcess('check-music-folders', undefined)
-      .then(d => setOfflineFolders((d ?? []) as number[]))
-      .catch(() => undefined);
-  }, [invokeEventToMainProcess]);
+    checkFolders();
+  }, [invokeEventToMainProcess, checkFolders]);
 
   useEffect(refresh, [refresh]);
+
+  // A drive coming back changes nothing in the library, so no library-updated arrives for it.
+  useEffect(() => {
+    window.addEventListener('focus', checkFolders);
+    ipcRenderer.on('music-folders-changed', checkFolders);
+    return () => {
+      window.removeEventListener('focus', checkFolders);
+      ipcRenderer.removeListener('music-folders-changed', checkFolders);
+    };
+  }, [checkFolders]);
 
   // Folder item counts and server track counts both move on a scan or a sync.
   useEffect(() => {

@@ -5,7 +5,7 @@ import { IDENTITY } from './config/channel';
 import { execSync, execFileSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
-import mainIpcs, { registerSettingsIpc } from './main/utils/mainProcess';
+import mainIpcs, { openPaths, registerSettingsIpc } from './main/utils/mainProcess';
 import qualityWorkerIpcs from './main/utils/qualityWorker';
 import { installAppMenu } from './main/utils/appMenu';
 import { initUpdater } from './main/modules/Updater';
@@ -213,7 +213,7 @@ app.on('second-instance', (_event, commandLine) => {
     // Prefer an already-open full player; otherwise route to the mini player,
     // reusing one if open.
     if (mainWin && !mainWin.isDestroyed()) {
-      mainWin.webContents.send('play-external-file', fileArg);
+      void openPaths([fileArg]);
       focusWindow(mainWin);
     } else if (miniWin && !miniWin.isDestroyed()) {
       miniWin.webContents.send('play-mini', fileArg);

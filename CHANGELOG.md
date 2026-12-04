@@ -8,6 +8,8 @@
 - Added Crossfade and fade options to Settings > Playback > Crossfade.
 - Added ReplayGain with loudness target options to Settings > Playback
 - Added the Changelog on first launch after an update, so you can see what's new.
+- Added Watch music folders to Settings > Library, which adds and removes songs as files change in your music folders.
+- Added drag and drop feature. Droppping a file simply playes it. Dropping a folder will add it as a source.
 
 ### Changed
 
@@ -21,6 +23,8 @@
 ### Fixed
 
 - Fixed deleted songs staying in the library when their music folder was empty or had a subfolder that couldn't be read, and empty folders showing as Offline.
+- Fixed the Offline label in Music Sources not updating when a drive was unplugged or plugged back in until Settings was reopened.
+- Fixed songs from your library opened with XeroTunes from File Explorer playing without their cover and not counting as a play.
 
 ## [0.66.0-beta.1] - 2026-11-22
 

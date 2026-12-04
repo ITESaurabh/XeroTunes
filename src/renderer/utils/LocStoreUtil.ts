@@ -491,6 +491,15 @@ export function setMultiArtistExceptions(exceptions: string[]): void {
   setLibrarySettings({ multiArtistExceptions: exceptions });
 }
 
+export function getWatchFolders(): boolean {
+  return getLibrarySettings().watchFolders;
+}
+
+export function setWatchFolders(enabled: boolean): void {
+  setLibrarySettings({ watchFolders: enabled });
+  ipcRenderer.send('sync-folder-watch');
+}
+
 export function setQueueState(
   queue: unknown[],
   queueIndex: number,

@@ -5,6 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 
+const SUPPORTED_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.opus', '.aac', '.flac', '.webm', '.m4a'];
+
 let multiArtistSeparators = [',', '&'];
 let multiArtistExceptions = ['AC/DC', '+/-'];
 
@@ -138,4 +140,10 @@ function readFolders(folders, supportedFileTypes) {
   return { online, offline };
 }
 
-module.exports = { applyLibrarySettings, splitArtists, isUnderAnyRoot, readFolders };
+module.exports = {
+  SUPPORTED_EXTENSIONS,
+  applyLibrarySettings,
+  splitArtists,
+  isUnderAnyRoot,
+  readFolders,
+};

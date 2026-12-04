@@ -1,6 +1,6 @@
 import React, { useEffect, useContext, createContext, useMemo, useRef, ReactNode } from 'react';
 import { parseFile } from 'music-metadata';
-import { store, LibraryStats, Track } from '../utils/store';
+import { store, LibraryStats, QueueTrack, Track } from '../utils/store';
 import { debounce } from '../utils/misc';
 import { ScanMode } from '../../config/constants';
 
@@ -75,13 +75,11 @@ export const IpcProvider = ({ children, mini = false }: IpcProviderProps) => {
     };
   }, [dispatch]);
 
-  // "Open with" while the full player is running: play here instead of
-  // spawning a mini player. The file may be outside the library, so build a
-  // transient one-track queue from its tags.
+  // Open-with and dropped files. A bare path is a file the library doesn't know,
+  // so it becomes a transient track named from its tags.
   useEffect(() => {
     if (mini) return;
-    const handlePlayExternal = async (_event: Electron.IpcRendererEvent, filePath: string) => {
-      if (!filePath) return;
+    const fileTrack = async (filePath: string) => {
       let title = fileTitle(filePath);
       let artist = '';
       let album = '';
@@ -95,9 +93,19 @@ export const IpcProvider = ({ children, mini = false }: IpcProviderProps) => {
       }
       // Id doubles as the queue key; the path is unique and won't collide with
       // library rows (numeric ids), so play-count updates simply no-op.
-      const track = { Id: filePath, Title: title, ArtistName: artist, AlbumTitle: album, Uri: filePath };
-      dispatch({ type: 'SET_QUEUE', payload: { queue: [track], index: 0, source: null } });
-      dispatch({ type: 'SET_CURR_TRACK', payload: track });
+      return { Id: filePath, Title: title, ArtistName: artist, AlbumTitle: album, Uri: filePath };
+    };
+    const handlePlayExternal = async (
+      _event: Electron.IpcRendererEvent,
+      items: string | (string | QueueTrack)[]
+    ) => {
+      const list = (Array.isArray(items) ? items : [items]).filter(Boolean);
+      if (!list.length) return;
+      const queue = await Promise.all(
+        list.map(item => (typeof item === 'string' ? fileTrack(item) : item))
+      );
+      dispatch({ type: 'SET_QUEUE', payload: { queue, index: 0, source: null } });
+      dispatch({ type: 'SET_CURR_TRACK', payload: queue[0] });
       dispatch({ type: 'SET_IS_PLAYING', payload: true });
     };
     ipcRenderer.on('play-external-file', handlePlayExternal);

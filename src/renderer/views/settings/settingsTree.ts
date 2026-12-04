@@ -31,6 +31,7 @@ export const ROOT_SETTINGS: string[] = [
   'Rescan Media',
   'Full Rescan',
   'Music Sources',
+  'Watch music folders',
   'Duplicate tracks',
   'Backup',
   'Factory Reset',
