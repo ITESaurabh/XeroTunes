@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import {
   Box,
   Typography,
@@ -9,14 +9,26 @@ import {
   Grid,
   Tabs,
   Tab,
+  Tooltip,
+  styled,
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 import dismiss24Regular from '@iconify/icons-fluent/dismiss-24-regular';
+import infoIcon from '@iconify/icons-fluent/info-16-regular';
 import AppDialog from './AppDialog';
 import { parseFile } from 'music-metadata';
 import type { IAudioMetadata } from 'music-metadata';
-import { Track } from '../utils/store';
+import { Track, store } from '../utils/store';
 import { moodSummary } from '../utils/moodScan';
+import {
+  gainMode,
+  measuredLoudness,
+  normalizationOf,
+  replayGainOf,
+  type AppliedGain,
+  type LoudnessInfo,
+} from '../utils/deckMix';
+import { getLoudnessTarget, getNormalization, getUntaggedGain } from '../utils/LocStoreUtil';
 
 const { ipcRenderer } = window.require('electron');
 
@@ -106,12 +118,57 @@ const ValueText: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </Typography>
 );
 
-function InfoRow({ label, value }: { label: string; value?: string | number | null }) {
+const signedDb = (db: number): string => `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
+
+/** A value, with the gain playback takes from it, or a note that it doesn't use it. */
+const withApplied = (text: string, applied: number | null, ignored = false): string =>
+  ignored ? `${text} (ignored)` : applied != null ? `${text} (${signedDb(applied)} applied)` : text;
+
+const IGNORED_INFO =
+  "This doesn't match the song's measured loudness, so playback goes by that instead.";
+
+const InfoTip = styled('span')({
+  position: 'relative',
+  display: 'inline-flex',
+  verticalAlign: 'middle',
+  marginLeft: 4,
+  cursor: 'help',
+  // A 44px target without making the row taller.
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    width: 44,
+    height: 44,
+    top: '50%',
+    left: '50%',
+    transform: 'translate(-50%, -50%)',
+  },
+});
+
+function InfoRow({
+  label,
+  value,
+  info,
+}: {
+  label: string;
+  value?: string | number | null;
+  info?: string;
+}) {
   if (!value && value !== 0) return null;
   return (
     <>
       <Grid item xs={4}>
-        <LabelText>{label}</LabelText>
+        <LabelText>
+          {label}
+          {info && (
+            // A tap opens it at once; a long press is what touch needs by default.
+            <Tooltip title={info} placement="top" enterTouchDelay={0} leaveTouchDelay={5000}>
+              <InfoTip tabIndex={0} aria-label={`About ${label}`}>
+                <Icon icon={infoIcon} width="1.2em" />
+              </InfoTip>
+            </Tooltip>
+          )}
+        </LabelText>
       </Grid>
       <Grid item xs={8}>
         <ValueText>{value}</ValueText>
@@ -136,8 +193,10 @@ export default function SongInfoDialog({ open, onClose, track, songPath }: SongI
   const [mood, setMood] = useState<string | null>(null);
   const [fileSize, setFileSize] = useState<number | null>(null);
   const [remoteInfo, setRemoteInfo] = useState<RemoteTrackDetails | null>(null);
+  const [measured, setMeasured] = useState<LoudnessInfo | null>(null);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState(0);
+  const { queueSource, isShuffle } = useContext(store).state;
 
   // Streamed track: parseFile and statSync both want a real path, so the
   // technical details come from the server instead. Tag-level fields still come
@@ -153,6 +212,7 @@ export default function SongInfoDialog({ open, onClose, track, songPath }: SongI
     setDbInfo(null);
     setFileSize(null);
     setRemoteInfo(null);
+    setMeasured(null);
     setMood(null);
     if (track?.Id && !isRemote) {
       moodSummary(Number(track.Id))
@@ -163,13 +223,16 @@ export default function SongInfoDialog({ open, onClose, track, songPath }: SongI
     }
 
     (async () => {
-      const [meta, db, remote] = await Promise.all([
+      const [meta, db, remote, quality] = await Promise.all([
         isRemote ? null : parseFile(songPath, { skipCovers: false }).catch(() => null),
         track?.Id
           ? ipcRenderer.invoke('get-track-db-info', { trackId: track.Id })
           : Promise.resolve(null),
         isRemote && track?.Id
           ? ipcRenderer.invoke('get-remote-track-details', { trackId: track.Id }).catch(() => null)
+          : Promise.resolve(null),
+        !isRemote && track?.Id
+          ? ipcRenderer.invoke('get-quality-track', { trackId: track.Id }).catch(() => null)
           : Promise.resolve(null),
       ]);
 
@@ -189,6 +252,7 @@ export default function SongInfoDialog({ open, onClose, track, songPath }: SongI
       setMetadata(meta);
       setDbInfo(db);
       setRemoteInfo(remote as RemoteTrackDetails | null);
+      setMeasured(measuredLoudness((quality as { Report?: string | null } | null)?.Report));
       setLoading(false);
     })().catch(() => {
       if (!cancelled) setLoading(false);
@@ -253,6 +317,25 @@ export default function SongInfoDialog({ open, onClose, track, songPath }: SongI
         .filter(Boolean)
         .join(', ')
     : null;
+
+  // The same reading and rules as playback, so this shows what is actually applied.
+  const rg = metadata ? replayGainOf(metadata.native) : null;
+  const normalization = getNormalization();
+  const target = getLoudnessTarget();
+  // Auto is settled against what's playing, as playback settles it.
+  const mode = gainMode(normalization, queueSource, track?.AlbumId, isShuffle);
+  const applied = normalizationOf(
+    rg || measured ? { ...rg, ...measured } : null,
+    mode === 'off' ? 'track' : mode,
+    target,
+    isRemote ? 0 : getUntaggedGain()
+  );
+  // Beside the value it came from; nowhere while ReplayGain is off.
+  const appliedFrom = (source: AppliedGain['source']) =>
+    normalization !== 'off' && applied.source === source ? applied.db : null;
+  const lufs = measured?.lufs != null && Number.isFinite(measured.lufs) ? measured.lufs : null;
+  const peak =
+    measured?.peakDb != null && Number.isFinite(measured.peakDb) ? measured.peakDb : null;
 
   const picture = common?.picture?.[0];
   const albumArtInfo = picture
@@ -346,11 +429,37 @@ export default function SongInfoDialog({ open, onClose, track, songPath }: SongI
 
             <InfoRow
               label="Track Gain"
-              value={fmt?.trackGain != null ? `${fmt.trackGain.toFixed(1)} dB` : null}
+              value={
+                rg?.trackGainDb != null
+                  ? withApplied(signedDb(rg.trackGainDb), appliedFrom('track'), applied.tagIgnored)
+                  : null
+              }
+              info={applied.tagIgnored ? IGNORED_INFO : undefined}
             />
             <InfoRow
               label="Album Gain"
-              value={fmt?.albumGain != null ? `${fmt.albumGain.toFixed(1)} dB` : null}
+              value={
+                rg?.albumGainDb != null
+                  ? withApplied(signedDb(rg.albumGainDb), appliedFrom('album'), applied.tagIgnored)
+                  : null
+              }
+              info={applied.tagIgnored ? IGNORED_INFO : undefined}
+            />
+            <InfoRow
+              label="Loudness"
+              value={
+                lufs != null
+                  ? withApplied(`${lufs.toFixed(1)} LUFS`, appliedFrom('measurement'))
+                  : null
+              }
+              info={`Measured by the Quality Checker${
+                peak != null && Math.abs(peak) >= 0.05 ? `, peaking at ${peak.toFixed(1)} dBFS` : ''
+              }.`}
+            />
+            <InfoRow
+              label="Preamp"
+              value={appliedFrom('preamp') != null ? `${signedDb(applied.db)} applied` : null}
+              info="This song has no ReplayGain tags or Quality Checker result, so it gets the preamp set in Settings › Playback."
             />
             <InfoRow label="Played Times" value={dbInfo?.PlayedTimes ?? 0} />
             <InfoRow label="Last Played" value={formatDate(dbInfo?.LastPlayedAt)} />

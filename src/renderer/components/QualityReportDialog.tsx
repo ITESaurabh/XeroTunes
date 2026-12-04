@@ -610,7 +610,7 @@ export default function QualityReportDialog({
             compact
             page="Quality Report"
             title="Not analysed yet"
-            hint="Analyse this track now, or scan the whole library from Quality Check."
+            hint="Analyse this track now, or scan the whole library from Quality Checker."
             sx={{ pb: 3 }}
           />
         )}

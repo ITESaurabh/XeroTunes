@@ -19,6 +19,7 @@ import { parseFile } from 'music-metadata';
 import Marquee from 'react-fast-marquee';
 import { formatTime, toMediaSrc } from '../../utils/misc';
 import { getVolumeLevel, setVolumeLevel } from '../../utils/LocStoreUtil';
+import { volumeGain } from '../../utils/deckMix';
 
 interface SongMeta {
   title: string;
@@ -71,14 +72,14 @@ export default function MiniPlayerView(): React.ReactElement {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const progressBarRef = useRef<unknown>(null);
   const fadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const volumeRef = useRef<number>(defaultVol / 100);
+  const volumeRef = useRef<number>(volumeGain(defaultVol));
   const muteVolumeRef = useRef<boolean>(false);
 
   useEffect(() => {
-    volumeRef.current = volume / 100;
+    volumeRef.current = volumeGain(volume);
     muteVolumeRef.current = muteVolume;
     if (audioRef.current && !fadeIntervalRef.current) {
-      audioRef.current.volume = muteVolume ? 0 : volume / 100;
+      audioRef.current.volume = muteVolume ? 0 : volumeGain(volume);
       audioRef.current.muted = muteVolume;
     }
   }, [volume, audioRef, muteVolume]);

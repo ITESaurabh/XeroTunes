@@ -54,8 +54,33 @@ import {
   getTempo,
   getSleepFadeOut,
   setSleepFadeOut,
+  PLAYBACK_MIX_EVENT,
+  getTransitionSettings,
+  getLoudnessTarget,
+  getNormalization,
+  getUntaggedGain,
 } from '../utils/LocStoreUtil';
-import { applyEqualizer, setEqualizerSink } from '../utils/equalizerEngine';
+import {
+  applyEqualizer,
+  crossfade,
+  fadeDeck,
+  resetDeckFade,
+  setDeckLevel,
+  setEqualizerSink,
+  wireDeck,
+} from '../utils/equalizerEngine';
+import {
+  autoFadeSeconds,
+  gainMode,
+  manualFadeSeconds,
+  needsGraph,
+  measuredLoudness,
+  normalizationDb,
+  replayGainOf,
+  volumeGain,
+  type LoudnessInfo,
+} from '../utils/deckMix';
+import { parseFile } from 'music-metadata';
 import type { EqualizerSettings } from '../../config/equalizer';
 import EqualizerDialog from './EqualizerDialog';
 import TempoDialog from './TempoDialog';
@@ -357,6 +382,26 @@ async function artworkDataUrl(path: string): Promise<string> {
   });
 }
 
+/**
+ * ReplayGain tags and the Quality Check measurement, both, since the measurement catches
+ * wrong tags. Null for a stream or a file with neither.
+ */
+async function loudnessOf(uri: string, trackId: unknown): Promise<LoudnessInfo | null> {
+  // ponytail: remote tracks play unnormalised; reading their tags means a ranged fetch per track.
+  if (/^https?:\/\//i.test(uri)) return null;
+  const { native } = await parseFile(uri, { duration: false, skipCovers: true }).catch(() => ({
+    native: {},
+  }));
+  const tagged = replayGainOf(native);
+  const row = Number.isInteger(trackId)
+    ? ((await ipcRenderer.invoke('get-quality-track', { trackId }).catch(() => null)) as {
+        Report?: string | null;
+      } | null)
+    : null;
+  const measured = measuredLoudness(row?.Report);
+  return tagged || measured ? { ...tagged, ...measured } : null;
+}
+
 // ── SMTC keepalive (silent loop) ─────────────────────────────────────
 // 1s silent WAV looped in a hidden audio element. While it's playing,
 // MediaSession always has at least one active player, so the session
@@ -406,17 +451,103 @@ export default function PlayBar() {
   const setDeckB = useCallback((el: HTMLAudioElement | null) => {
     decksRef.current[1] = el;
   }, []);
+  // Children listening to audioRef re-subscribe on this as well as on the track.
+  const [deckSwaps, setDeckSwaps] = useState(0);
   const idleDeck = useCallback((): HTMLAudioElement | null => {
     const [a, b] = decksRef.current;
     return audioRef.current === a ? b : a;
   }, []);
   // The deck a gapless swap started; the fade-in effect skips it.
   const swappedDeckRef = useRef<HTMLAudioElement | null>(null);
+  const transitionsRef = useRef(getTransitionSettings());
+  const normalizationRef = useRef(getNormalization());
+  // During a crossfade the outgoing track plays on the idle deck until its fade ends.
+  const stopOutgoing = useCallback(() => {
+    const out = idleDeck();
+    if (out && !out.paused) out.pause();
+  }, [idleDeck]);
+  // Async: the tag read lands after play() on a fresh track, under its fade-in.
+  const applyLevel = useCallback(
+    async (audio: HTMLAudioElement, uri: string, trackId: unknown, albumId: unknown) => {
+      // The refs are declared further down; this only runs after render.
+      const mode = gainMode(
+        normalizationRef.current,
+        queueSourceRef.current,
+        albumId,
+        shuffleRef.current
+      );
+      const src = audio.getAttribute('src');
+      const info = mode === 'off' ? null : await loudnessOf(uri, trackId);
+      if (audio.getAttribute('src') !== src) return;
+      // No preamp for streams: ReplayGain doesn't touch them either.
+      const untagged = /^https?:\/\//i.test(uri) ? 0 : getUntaggedGain();
+      setDeckLevel(audio, normalizationDb(info, mode, getLoudnessTarget(), untagged));
+    },
+    []
+  );
+  const outgoingTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // No-op unless the idle deck holds the expected track. With `fadeS`, `prev` plays on and
+  // the two cross over that long, from when the incoming deck actually starts.
+  // ponytail: starting on `ended` leaves output startup as a gap. If audible on a live
+  // album, schedule both decks in one AudioContext instead.
+  const swapToIdleDeck = useCallback(
+    (expected: string | null, fadeS = 0): boolean => {
+      const prev = audioRef.current;
+      const next = idleDeck();
+      if (!prev || !next || !expected || next.error || next.getAttribute('src') !== expected) {
+        return false;
+      }
+      next.defaultPlaybackRate = next.playbackRate = tempoRef.current;
+      next.volume = prev.volume;
+      next.muted = prev.muted;
+      // Wire the EQ before play so the first samples aren't heard dry.
+      applyEqualizer(next, getEqualizerSettings());
+      if (fadeS > 0) {
+        const start = (): void => {
+          crossfade(prev, next, fadeS);
+          // A song skipped away from would otherwise play on, silent, to its end.
+          clearTimeout(outgoingTimerRef.current);
+          outgoingTimerRef.current = setTimeout(
+            () => {
+              if (prev !== audioRef.current) prev.pause();
+            },
+            fadeS * 1000 + 250
+          );
+        };
+        if (next.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+          start();
+        } else {
+          // A song set just now takes a moment to start; the old one plays on in full till then.
+          wireDeck(next);
+          fadeDeck(next, 0);
+          next.addEventListener(
+            'playing',
+            () => {
+              if (audioRef.current !== next || next.getAttribute('src') !== expected) return;
+              if (prev.paused) resetDeckFade(next);
+              else start();
+            },
+            { once: true }
+          );
+        }
+      } else {
+        resetDeckFade(next);
+      }
+      prev.onended = null;
+      prev.onerror = null;
+      audioRef.current = next;
+      setDeckSwaps(n => n + 1);
+      swappedDeckRef.current = next;
+      next.play().catch(() => undefined);
+      return true;
+    },
+    [idleDeck]
+  );
   // Hidden silent loop: keeps MediaSession active across track changes so SMTC
   // doesn't drop the OS-level entry.
   const silentAudioRef = useRef<HTMLAudioElement>(null);
   const fadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const volumeRef = useRef(defaultVol / 100);
+  const volumeRef = useRef(volumeGain(defaultVol));
   const muteVolumeRef = useRef(false);
   // true when no restored track on mount → first user-initiated play should autoplay.
   // false when a track is already in state (restored from localStorage) → don't blast music on restart.
@@ -603,11 +734,21 @@ export default function PlayBar() {
     streamIdOf(nextQueued.Id) === undefined
       ? toMediaSrc(nextQueued.Uri)
       : null;
+  const nextQueuedRef = useRef(nextQueued);
+  nextQueuedRef.current = nextQueued;
 
   // A source set to read tags lazily hands the library a track named after its
   // file, and playing it is what fills in the rest. Main answers immediately
   // for anything already tagged.
   const currentTrackId = state?.track?.Id;
+  const currentTrackIdRef = useRef(currentTrackId);
+  currentTrackIdRef.current = currentTrackId;
+  const currentAlbumIdRef = useRef(state.track?.AlbumId);
+  currentAlbumIdRef.current = state.track?.AlbumId;
+  const shuffleRef = useRef(state.isShuffle);
+  shuffleRef.current = state.isShuffle;
+  const queueSourceRef = useRef(state.queueSource);
+  queueSourceRef.current = state.queueSource;
   useEffect(() => {
     if (!isRemote || isLive || currentTrackId == null) return;
     void ipcRenderer
@@ -687,10 +828,34 @@ export default function PlayBar() {
 
   useEffect(() => {
     if (audioRef.current && songPath) {
-      const audio = audioRef.current;
-      // Already loaded when a gapless swap brought this deck in.
+      const prev = audioRef.current;
+      // Already loaded, with its level set, when a gapless swap brought this deck in.
       const src = toMediaSrc(songPath);
-      if (audio.getAttribute('src') !== src) audio.src = src;
+      if (prev.getAttribute('src') !== src) {
+        const t = transitionsRef.current;
+        const fadeS = surroundRef.current || castingRef.current ? 0 : manualFadeSeconds(t);
+        const next = idleDeck();
+        stopOutgoing();
+        // Picked or skipped to while a song plays: load it on the other deck and cross over.
+        if (fadeS > 0 && next && !prev.paused && !pausedRef.current) {
+          next.src = src;
+          swapToIdleDeck(src, fadeS);
+        } else {
+          resetDeckFade(prev);
+          prev.src = src;
+        }
+        void applyLevel(
+          audioRef.current ?? prev,
+          songPath,
+          currentTrackIdRef.current,
+          currentAlbumIdRef.current
+        );
+      }
+      const audio = audioRef.current ?? prev;
+      // Wired before it plays, not when the first fade starts mid-song.
+      if (needsGraph(transitionsRef.current) && !surroundRef.current && !castingRef.current) {
+        wireDeck(audio);
+      }
       // Radio can't run ahead of the broadcast. defaultPlaybackRate is what a new src starts at.
       audio.defaultPlaybackRate = audio.playbackRate = isLiveRef.current ? 1 : tempoRef.current;
       audio.volume = muteVolumeRef.current || castingRef.current ? 0 : volumeRef.current;
@@ -701,7 +866,7 @@ export default function PlayBar() {
       // While casting, the local element is a muted clock; never let it play.
       if (!pausedRef.current && !castingRef.current) audio.play().catch(() => undefined);
     }
-  }, [songPath, applySinkId]);
+  }, [songPath, applySinkId, stopOutgoing, applyLevel, idleDeck, swapToIdleDeck]);
 
   useEffect(() => {
     if (!songPath) {
@@ -712,11 +877,11 @@ export default function PlayBar() {
   }, [songPath]);
 
   useEffect(() => {
-    volumeRef.current = volume / 100;
+    volumeRef.current = volumeGain(volume);
     muteVolumeRef.current = muteVolume;
     if (audioRef.current && !fadeIntervalRef.current) {
       const silent = muteVolume || castingRef.current;
-      audioRef.current.volume = silent ? 0 : (volume / 100) * sleepGainRef.current;
+      audioRef.current.volume = silent ? 0 : volumeGain(volume) * sleepGainRef.current;
       audioRef.current.muted = silent || surroundRef.current;
     }
   }, [volume, muteVolume]);
@@ -782,38 +947,41 @@ export default function PlayBar() {
     const idle = idleDeck();
     if (!audio || !idle || !gaplessNextUri || isCasting) return;
     const check = () => {
-      if (idle.getAttribute('src') === gaplessNextUri || !Number.isFinite(audio.duration)) return;
-      const left = (audio.duration - audio.currentTime) / (audio.playbackRate || 1);
-      if (left <= GAPLESS_PRELOAD_S) idle.src = gaplessNextUri;
+      if (audio !== audioRef.current || !Number.isFinite(audio.duration)) return;
+      const rate = audio.playbackRate || 1;
+      const left = (audio.duration - audio.currentTime) / rate;
+      const t = transitionsRef.current;
+      const next = nextQueuedRef.current;
+      // Surround plays the element itself, outside the graph the fade runs in.
+      const surround = surroundRef.current;
+      if (idle.getAttribute('src') !== gaplessNextUri) {
+        const lead = surround || t.auto === 'off' ? 0 : t.crossfadeSeconds;
+        // A playing idle deck is the last crossfade's tail.
+        if (idle.paused && next?.Uri && left <= GAPLESS_PRELOAD_S + lead) {
+          idle.src = gaplessNextUri;
+          void applyLevel(idle, next.Uri, next.Id, next.AlbumId);
+        }
+        return;
+      }
+      const album = currentAlbumIdRef.current;
+      const fadeS = surround
+        ? 0
+        : autoFadeSeconds(t, {
+            shuffle: shuffleRef.current,
+            sameAlbum: album != null && album !== '' && album === next?.AlbumId,
+            outgoingS: audio.duration / rate,
+            incomingS: idle.duration / rate,
+          });
+      // At 0 `ended` is due, and a zero-length ramp throws.
+      if (fadeS <= 0 || left <= 0 || left > fadeS || audio.paused || pausedRef.current) return;
+      // A sleep timer stopping after this song lets it play out; `ended` stops it.
+      if (stopsAtEnd(sleepTimerRef.current, isLastInQueueRef.current)) return;
+      if (swapToIdleDeck(gaplessNextUri, left)) dispatch({ type: 'NEXT_TRACK' });
     };
     check();
     audio.addEventListener('timeupdate', check);
     return () => audio.removeEventListener('timeupdate', check);
-  }, [songPath, gaplessNextUri, isCasting, idleDeck]);
-
-  // No-op unless the idle deck holds the expected track; the src effect then loads it as before.
-  // ponytail: starting on `ended` leaves output startup as a gap. If audible on a live
-  // album, schedule both decks in one AudioContext instead.
-  const swapToIdleDeck = useCallback(
-    (expected: string | null): void => {
-      const prev = audioRef.current;
-      const next = idleDeck();
-      if (!prev || !next || !expected || next.error || next.getAttribute('src') !== expected) {
-        return;
-      }
-      next.defaultPlaybackRate = next.playbackRate = tempoRef.current;
-      next.volume = prev.volume;
-      next.muted = prev.muted;
-      // Wire the EQ before play so the first samples aren't heard dry.
-      applyEqualizer(next, getEqualizerSettings());
-      prev.onended = null;
-      prev.onerror = null;
-      audioRef.current = next;
-      swappedDeckRef.current = next;
-      next.play().catch(() => undefined);
-    },
-    [idleDeck]
-  );
+  }, [songPath, gaplessNextUri, isCasting, idleDeck, applyLevel, swapToIdleDeck, dispatch]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -821,7 +989,6 @@ export default function PlayBar() {
     audio.onended = () => {
       // While casting, the device signals track end via cast-status, then cast-ended.
       if (castingRef.current) return;
-      // Handoff-4 job 2: crossfade swaps decks before `ended`; with it on, this check moves to the fade start.
       if (stopsAtEnd(sleepTimerRef.current, isLastInQueueRef.current)) {
         sleepStopAtEnd();
         return;
@@ -1022,6 +1189,43 @@ export default function PlayBar() {
     return () => window.removeEventListener(TEMPO_EVENT, handler);
   }, []);
 
+  useEffect(() => {
+    const handler = (): void => {
+      transitionsRef.current = getTransitionSettings();
+      normalizationRef.current = getNormalization();
+      const audio = audioRef.current;
+      if (!audio || !songPath) return;
+      // Now, on the click, rather than with a glitch when the first fade starts.
+      if (needsGraph(transitionsRef.current) && !surroundRef.current && !castingRef.current) {
+        wireDeck(audio);
+      }
+      void applyLevel(audio, songPath, currentTrackIdRef.current, currentAlbumIdRef.current);
+    };
+    window.addEventListener(PLAYBACK_MIX_EVENT, handler);
+    return () => window.removeEventListener(PLAYBACK_MIX_EVENT, handler);
+  }, [songPath, applyLevel]);
+
+  // Every seek reaches the element, whichever control made it, so the fade hangs off its events.
+  // The jump has happened by 'seeking'; the fade is back in from silence, not out and in.
+  const seekHookedRef = useRef(new WeakSet<HTMLAudioElement>());
+  useEffect(() => {
+    for (const deck of decksRef.current) {
+      if (!deck || seekHookedRef.current.has(deck)) continue;
+      seekHookedRef.current.add(deck);
+      let dipped = false;
+      deck.addEventListener('seeking', () => {
+        dipped = transitionsRef.current.seekFade;
+        if (dipped) fadeDeck(deck, 0);
+      });
+      deck.addEventListener('seeked', () => {
+        if (!dipped) return;
+        dipped = false;
+        // A local seek can land inside one render quantum, before the dip to 0 has rendered.
+        fadeDeck(deck, 1, transitionsRef.current.seekFadeMs / 1000, 0);
+      });
+    }
+  }, [songPath]);
+
   // Re-route live when the output device is changed in Settings.
   useEffect(() => {
     const handler = (): void => {
@@ -1054,7 +1258,8 @@ export default function PlayBar() {
       fadeIntervalRef.current = null;
     }
 
-    const FADE_MS = 500;
+    const { pauseFade, pauseFadeMs } = transitionsRef.current;
+    const FADE_MS = pauseFade ? pauseFadeMs : 0;
     const FADE_INTERVAL_MS = 20;
     // A quiet hidden window's timers run at most once a second, so the fade follows the clock.
     const fadeStart = performance.now();
@@ -1066,8 +1271,9 @@ export default function PlayBar() {
     if (swapped && !paused) return;
 
     if (paused) {
+      stopOutgoing();
       // Muted has nothing to fade, and a throttled timer can be a minute late.
-      if (muteVolumeRef.current) {
+      if (muteVolumeRef.current || !FADE_MS) {
         audio.pause();
         return;
       }
@@ -1084,11 +1290,12 @@ export default function PlayBar() {
       }, FADE_INTERVAL_MS);
     } else {
       const targetVol = muteVolumeRef.current ? 0 : volumeRef.current * sleepGainRef.current;
-      audio.volume = 0;
+      audio.volume = FADE_MS ? 0 : targetVol;
       // Resuming a live stream off its stale buffer plays however long you were
       // paused behind the broadcast; reloading snaps back to the live edge.
       if (!Number.isFinite(audio.duration)) audio.load();
       audio.play().catch(() => undefined);
+      if (!FADE_MS) return;
       fadeIntervalRef.current = setInterval(() => {
         const progress = fadeProgress();
         audio.volume = Math.min(targetVol, targetVol * progress);
@@ -1099,7 +1306,7 @@ export default function PlayBar() {
         }
       }, FADE_INTERVAL_MS);
     }
-  }, [paused, songPath]);
+  }, [paused, songPath, stopOutgoing]);
 
   // Clock time, not ticks: hidden, this runs about once a second, and muted it can run a
   // minute late after 5 min hidden. Minutes timers stop here; song and queue timers on `ended`.
@@ -1829,7 +2036,7 @@ export default function PlayBar() {
     if (audio) {
       const muted = localVol === 0;
       audio.muted = muted || surroundRef.current;
-      audio.volume = muted ? 0 : localVol / 100;
+      audio.volume = muted ? 0 : volumeGain(localVol);
       // Resume locally from wherever the device left the shared clock.
       if (!pausedRef.current) audio.play().catch(() => undefined);
     }
@@ -1872,6 +2079,7 @@ export default function PlayBar() {
         audio.muted = true;
         audio.volume = 0;
       }
+      stopOutgoing();
       setIsCasting(true);
       // The volume-to-device effect pushes this once isCasting flips on.
       const castVol = castDeviceIdRef.current ? getCastVolumeLevel(castDeviceIdRef.current) : 10;
@@ -1910,7 +2118,7 @@ export default function PlayBar() {
       ipcRenderer.removeListener('cast-ended', onEnded);
       ipcRenderer.removeListener('cast-error', onError);
     };
-  }, [anchorCastClock]);
+  }, [anchorCastClock, stopOutgoing]);
 
   // Track changes start at 0; connect-time resume is handled in onConnected.
   useEffect(() => {
@@ -1961,6 +2169,7 @@ export default function PlayBar() {
           <LyricsPanel
             audioRef={audioRef}
             trackId={state.track.Id}
+            deckSwaps={deckSwaps}
             lrcContent={lrcContent}
             lyricsType={lyricsType}
             lyricsSource={lyricsSource}
@@ -2083,6 +2292,7 @@ export default function PlayBar() {
               audioRef={audioRef}
               duration={duration}
               trackId={state.track.Id}
+              deckSwaps={deckSwaps}
               isLive={isLive}
               isRemote={isRemote}
               paused={paused}

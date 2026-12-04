@@ -4,12 +4,18 @@
 
 ### Added
 
-- Added a sleep timer to the player bar's More menu: stop after a set time, at the end of the song or at the end of the queue, with an optional 30-second fade out. When it stops it can also close the app, or put the computer to sleep, sign you out or shut it down after a 60-second countdown you can cancel.
+- Added sleep timer feature with advanced actions.
+- Added Crossfade and fade options to Settings > Playback > Crossfade.
+- Added ReplayGain with loudness target options to Settings > Playback
 
 ### Changed
 
+- Revamped Settings screen 
 - Changed Smart Shuffle to judge a song by how long you listened to it, not by where you left it.
+- Changed the volume slider to follow loudness evenly, so the low end no longer jumps and the top half no longer barely changes. A saved volume plays as loud as before, so the slider now shows a higher number.
 - Changed Smart Shuffle to favour songs with a similar mood, from their sound and lyrics, over songs that only sound alike.
+- Renamed Quality Check to Quality Checker.
+- Moved the Now Playing overlay to sit the same distance from the taskbar as the system tray's pop-ups on Windows 11.
 
 ### Fixed
 

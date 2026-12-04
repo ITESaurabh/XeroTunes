@@ -495,7 +495,7 @@ const OVERLAY_IDLE_MS = 5 * 60_000;
 
 function overlayHome(width: number) {
   const { x, y, width: areaW, height } = screen.getPrimaryDisplay().workArea;
-  return { x: x + areaW - width - 10, y: y + height - OVERLAY_H - 26 };
+  return { x: x + areaW - width - 16, y: y + height - OVERLAY_H - 16 };
 }
 
 // Window opacity, not CSS, since the material belongs to the window. On Windows 11 it

@@ -45,6 +45,7 @@ import { useKeyboardShortcuts, type KeyboardShortcut } from '../../utils/useKeyb
 import { useConfirm } from '../../utils/useConfirm';
 import { setNavGuard } from '../../utils/navGuard';
 import { getVolumeLevel, setVolumeLevel } from '../../utils/LocStoreUtil';
+import { volumeGain } from '../../utils/deckMix';
 import { toMediaSrc } from '../../utils/misc';
 import { isTaggable } from '../../../config/constants';
 import { store, type Track } from '../../utils/store';
@@ -223,7 +224,7 @@ export default function LyricStudio() {
   const attachAudio = useCallback(
     (el: HTMLAudioElement | null) => {
       audioRef.current = el;
-      if (el) el.volume = volume / 100;
+      if (el) el.volume = volumeGain(volume);
     },
     [volume]
   );

@@ -6,6 +6,7 @@ import {
   ThemeSettings,
   PlaybackSettings,
   PlaybackRepeatMode,
+  Normalization,
   LibrarySettings,
   ViewSettings,
   FolderViewSettings,
@@ -28,6 +29,8 @@ import {
   TEMPO_MAX,
   TEMPO_MIN,
 } from '../../config/equalizer';
+import { parseTransitions, type TransitionSettings } from '../../config/transitions';
+import { volumeGain, volumePosition } from './deckMix';
 
 const QUEUE_STATE_KEY = 'queueState';
 const { ipcRenderer } = window.require('electron');
@@ -192,17 +195,23 @@ export function getPlaybackSettings(): PlaybackSettings {
   return getSettings().playback;
 }
 
-/** Volume for the current output device, or the shared one when perDeviceVolume is off. */
+/**
+ * Slider position for the current output device, or the shared one when perDeviceVolume is
+ * off. Saved as the linear gain in percent, as before the slider had a curve, so a saved
+ * volume plays as loud as it did and older builds still read it.
+ */
 export function getVolumeLevel(): number {
   const playback = getPlaybackSettings();
+  let saved = playback.volumeLevel;
   if (playback.perDeviceVolume) {
     const perDevice = playback.deviceVolumeLevels?.[playback.audioOutputDeviceId];
-    return typeof perDevice === 'number' ? perDevice : DEFAULT_APP_SETTINGS.playback.volumeLevel;
+    saved = typeof perDevice === 'number' ? perDevice : DEFAULT_APP_SETTINGS.playback.volumeLevel;
   }
-  return playback.volumeLevel;
+  return Math.round(volumePosition(saved / 100));
 }
 
-export function setVolumeLevel(val: number): void {
+export function setVolumeLevel(position: number): void {
+  const val = Math.round(volumeGain(position) * 1e6) / 1e4;
   const playback = getPlaybackSettings();
   if (playback.perDeviceVolume) {
     updateSettings({
@@ -273,6 +282,56 @@ export function getSleepFadeOut(): boolean {
 
 export function setSleepFadeOut(enabled: boolean): void {
   updateSettings({ playback: { ...getPlaybackSettings(), sleepFadeOut: enabled } });
+}
+
+/** No detail; PlayBar re-reads transitions and normalisation. */
+export const PLAYBACK_MIX_EVENT = 'xt-playback-mix-change';
+
+export function getTransitionSettings(): TransitionSettings {
+  return parseTransitions(getPlaybackSettings().transitions);
+}
+
+export function setTransitionSettings(transitions: TransitionSettings): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), transitions } });
+  window.dispatchEvent(new Event(PLAYBACK_MIX_EVENT));
+}
+
+export function getNormalization(): Normalization {
+  const n = getPlaybackSettings().normalization;
+  return n === 'track' || n === 'album' || n === 'auto' ? n : 'off';
+}
+
+export function setNormalization(normalization: Normalization): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), normalization } });
+  window.dispatchEvent(new Event(PLAYBACK_MIX_EVENT));
+}
+
+const LOUDNESS_TARGETS: readonly number[] = [-18, -16, -14];
+
+export function getLoudnessTarget(): number {
+  const t = getPlaybackSettings().loudnessTarget;
+  return LOUDNESS_TARGETS.includes(t) ? t : DEFAULT_APP_SETTINGS.playback.loudnessTarget;
+}
+
+export function setLoudnessTarget(loudnessTarget: number): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), loudnessTarget } });
+  window.dispatchEvent(new Event(PLAYBACK_MIX_EVENT));
+}
+
+// Nothing above 0: with no peak known, a boost could clip.
+export const UNTAGGED_GAIN_RANGE = { min: -15, max: 0, step: 1 };
+
+export function getUntaggedGain(): number {
+  const v = getPlaybackSettings().untaggedGainDb;
+  if (typeof v !== 'number' || !Number.isFinite(v)) {
+    return DEFAULT_APP_SETTINGS.playback.untaggedGainDb;
+  }
+  return Math.min(UNTAGGED_GAIN_RANGE.max, Math.max(UNTAGGED_GAIN_RANGE.min, v));
+}
+
+export function setUntaggedGain(untaggedGainDb: number): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), untaggedGainDb } });
+  window.dispatchEvent(new Event(PLAYBACK_MIX_EVENT));
 }
 
 export const AUDIO_OUTPUT_DEVICE_EVENT = 'xt-audio-output-device-change';

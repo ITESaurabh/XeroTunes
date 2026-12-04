@@ -1,12 +1,16 @@
 import { AMETHYST, AppTheme } from './theme';
 import { DEFAULT_SURROUND_SETTINGS, type SurroundSettings } from './surround';
 import { DEFAULT_EQUALIZER_SETTINGS, type EqualizerSettings } from './equalizer';
+import { DEFAULT_TRANSITION_SETTINGS, type TransitionSettings } from './transitions';
 
 export type ThemeMode = 0 | 1 | 2;
 export type TitleBarStyle =
   'default' | 'native' | 'hidden' | 'mac' | 'mac-fake' | 'linux-gnome' | 'linux-kde' | 'windows';
 export type ThemePaletteVariant = 'default' | 'soft' | 'highContrast';
 export type PlaybackRepeatMode = 'off' | 'all' | 'one';
+/** Album falls back to the track's gain when the file has no album tag. */
+/** 'auto' takes album gain while an album plays in order, track gain otherwise. */
+export type Normalization = 'off' | 'track' | 'album' | 'auto';
 export type ViewMode = 'list' | 'grid';
 export type GridSize = 'small' | 'medium' | 'large';
 
@@ -44,6 +48,12 @@ export interface PlaybackSettings {
   equalizer: EqualizerSettings;
   tempo: number;
   sleepFadeOut: boolean;
+  transitions: TransitionSettings;
+  normalization: Normalization;
+  /** LUFS that ReplayGain aims at. -18 is ReplayGain's own reference; higher plays louder. */
+  loudnessTarget: number;
+  /** dB for local songs with no ReplayGain tags and no Quality Check. Never above 0. */
+  untaggedGainDb: number;
 }
 
 /** Cast receivers run loud, so a device seen for the first time starts low. */
@@ -144,6 +154,10 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     equalizer: DEFAULT_EQUALIZER_SETTINGS,
     tempo: 1,
     sleepFadeOut: true,
+    transitions: DEFAULT_TRANSITION_SETTINGS,
+    normalization: 'off',
+    loudnessTarget: -16,
+    untaggedGainDb: 0,
   },
   library: {
     multiArtistSeparators: [',', '&'],

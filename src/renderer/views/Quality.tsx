@@ -316,9 +316,9 @@ const Quality: React.FC = () => {
   if (!reports.length && !running)
     return (
       <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-        <PageToolbar title="Quality Check" action={<ScanAction />} />
+        <PageToolbar title="Quality Checker" action={<ScanAction />} />
         <Empty
-          page="Quality Check"
+          page="Quality Checker"
           title="Nothing analysed yet"
           hint="Scan library reads every local file and looks for upscaled audio, clipping, and tracks that are cut short or damaged. Your files are never changed."
         />
@@ -335,7 +335,7 @@ const Quality: React.FC = () => {
       item
       sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
     >
-      <PageToolbar title="Quality Check" action={<ScanAction />} />
+      <PageToolbar title="Quality Checker" action={<ScanAction />} />
       <Container
         maxWidth={false}
         sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}
@@ -390,7 +390,7 @@ const Quality: React.FC = () => {
         ) : (
           <Empty
             compact
-            page="Quality Check"
+            page="Quality Checker"
             title={shown.size ? 'Nothing here' : 'Pick a category above'}
             hint={
               shown.size

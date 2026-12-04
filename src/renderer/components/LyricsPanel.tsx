@@ -118,6 +118,8 @@ interface LyricsPanelProps {
   audioRef: React.RefObject<HTMLAudioElement | null>;
   /** Re-subscribes per track: a gapless swap moves audioRef to the other deck. */
   trackId: string | number | undefined;
+  /** Bumped when audioRef moves to the other deck. A crossfaded skip moves it after trackId changes. */
+  deckSwaps?: number;
   lrcContent: string | null;
   lyricsType: 'synced' | 'unsynced' | null;
   lyricsSource: 'LRC file' | 'Embedded' | 'Server' | null;
@@ -135,6 +137,7 @@ interface LrcLine {
 const LyricsPanel = React.memo(function LyricsPanel({
   audioRef,
   trackId,
+  deckSwaps,
   lrcContent,
   lyricsType,
   lyricsSource,
@@ -156,7 +159,7 @@ const LyricsPanel = React.memo(function LyricsPanel({
     const onTimeUpdate = () => setPositionMs(audio.currentTime * 1000);
     audio.addEventListener('timeupdate', onTimeUpdate);
     return () => audio.removeEventListener('timeupdate', onTimeUpdate);
-  }, [audioRef, trackId]);
+  }, [audioRef, trackId, deckSwaps]);
 
   const lineRenderer = useCallback(
     ({ active, line }: { active: boolean; line: LrcLine }) => (

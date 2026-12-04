@@ -187,7 +187,7 @@ const menuItems: MenuItem[] = [
     iconActive: vinylActiveIcon,
   },
   {
-    title: 'Quality Check',
+    title: 'Quality Checker',
     href: '/main_window/quality',
     icon: qualityIcon,
     iconActive: qualityActiveIcon,

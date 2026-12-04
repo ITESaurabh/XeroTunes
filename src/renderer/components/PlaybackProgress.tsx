@@ -155,6 +155,8 @@ interface PlaybackProgressProps {
   audioRef: React.RefObject<HTMLAudioElement | null>;
   duration: number;
   trackId?: string | number | null;
+  /** Bumped when audioRef moves to the other deck. A crossfaded skip moves it after trackId changes. */
+  deckSwaps?: number;
   /** Internet radio: no seeking, no end to count down to. */
   isLive?: boolean;
   /** Streamed from a server: it takes a moment to start and can run dry mid-track. */
@@ -171,6 +173,7 @@ const PlaybackProgress = React.memo(function PlaybackProgress({
   audioRef,
   duration,
   trackId,
+  deckSwaps,
   isLive,
   isRemote,
   paused,
@@ -266,10 +269,10 @@ const PlaybackProgress = React.memo(function PlaybackProgress({
       audio.removeEventListener('canplay', stop);
       audio.removeEventListener('pause', stop);
     };
-  }, [audioRef, trackId, isLive, isRemote]);
+  }, [audioRef, trackId, deckSwaps, isLive, isRemote]);
 
   // Subscribe to timeupdate: DOM only, no React render.
-  // trackId: a gapless swap moves audioRef to the other deck.
+  // trackId and deckSwaps: a swap moves audioRef to the other deck.
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -279,7 +282,7 @@ const PlaybackProgress = React.memo(function PlaybackProgress({
     };
     audio.addEventListener('timeupdate', onTimeUpdate);
     return () => audio.removeEventListener('timeupdate', onTimeUpdate);
-  }, [audioRef, paint, trackId]);
+  }, [audioRef, paint, trackId, deckSwaps]);
 
   // Repaint on new track or duration, and when the fill or time-left label remounts.
   useEffect(() => {

@@ -2,13 +2,13 @@ import React from 'react';
 import { Box, Typography, AppBar, Toolbar } from '@mui/material';
 
 /**
- * Portal target for a page's table controls. LibraryTable is a sibling of this
- * component, not a child, so it reaches the title row through the DOM rather
- * than by threading a toolbar prop through every view.
+ * Portal target for a page's own title-row controls. LibraryTable and Settings'
+ * sub-pages are siblings of this component, not children, so they reach the title
+ * row through the DOM rather than by threading a toolbar prop through every view.
  */
 export const TABLE_ACTIONS_SLOT_ID = 'xt-page-toolbar-actions';
 
-function PageToolbar({ title, action }: { title: string; action?: React.ReactNode }) {
+function PageToolbar({ title, action }: { title: React.ReactNode; action?: React.ReactNode }) {
   return (
     <AppBar
       position="sticky"

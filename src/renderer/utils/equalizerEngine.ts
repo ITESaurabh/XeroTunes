@@ -1,7 +1,10 @@
 /**
- * Runs the player element through the ten bands in eqMath. Routing an element into
- * Web Audio can't be undone, so nothing is wired until the EQ is first switched
- * on; a user who never opens it plays straight from the element as before.
+ * The player's Web Audio graph: each deck → its loudness gain → its crossfade
+ * gain → a shared bus → the ten bands in eqMath, or straight out when the EQ is
+ * off. Both decks stay connected, so a crossfade hears them together. Routing an
+ * element into Web Audio can't be undone, so nothing is wired until the EQ,
+ * crossfade or normalisation is first switched on; a user who never touches them
+ * plays straight from the element as before.
  *
  * Once wired, Chromium still applies the element's volume and muted flag to the
  * source node, so fades, mute, casting and anything else that silences the
@@ -18,9 +21,12 @@ import {
   responseDb,
   solveGains,
 } from './eqMath';
+import { fadeCurve } from './deckMix';
 
 interface Graph {
   ctx: AudioContext;
+  /** Both decks meet here; only its output is rerouted when the EQ toggles. */
+  bus: GainNode;
   /** Headroom gain ahead of the filters. */
   input: GainNode;
   filters: BiquadFilterNode[];
@@ -29,11 +35,16 @@ interface Graph {
   bass: BiquadFilterNode;
 }
 
+interface Deck {
+  level: GainNode;
+  fade: GainNode;
+}
+
 let graph: Graph | null = null;
 let sinkId = 'default';
-// A source per element: creating a second one for the same element throws.
-const sources = new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>();
-let current: MediaElementAudioSourceNode | null = null;
+let eqNow: EqualizerSettings | null = null;
+// Wired once per element: creating a second source for the same element throws.
+const decks = new WeakMap<HTMLAudioElement, Deck>();
 // A running context renders silence nonstop (~8% of a core), so it sleeps after this long paused.
 const SLEEP_AFTER_MS = 10_000;
 const playing = new Set<HTMLAudioElement>();
@@ -51,6 +62,7 @@ const sinkOrDefault = (c: AudioContext, id: string): void =>
 
 function build(): Graph {
   const ctx = new AudioContext({ latencyHint: 'playback' });
+  const bus = ctx.createGain();
   const input = ctx.createGain();
   const filters = BANDS.map(band => {
     const f = ctx.createBiquadFilter();
@@ -83,14 +95,20 @@ function build(): Graph {
   bassIn.connect(bass).connect(limiter).connect(ctx.destination);
 
   sinkOrDefault(ctx, sinkId);
-  return { ctx, input, filters, bassIn, bass };
+  return { ctx, bus, input, filters, bassIn, bass };
 }
 
-function sourceFor(ctx: AudioContext, audio: HTMLAudioElement): MediaElementAudioSourceNode {
-  let source = sources.get(audio);
-  if (!source) {
-    source = ctx.createMediaElementSource(audio);
-    sources.set(audio, source);
+function wire(audio: HTMLAudioElement): Deck {
+  if (!graph) {
+    graph = build();
+    route(eqNow);
+  }
+  const { ctx, bus } = graph;
+  let deck = decks.get(audio);
+  if (!deck) {
+    deck = { level: ctx.createGain(), fade: ctx.createGain() };
+    ctx.createMediaElementSource(audio).connect(deck.level).connect(deck.fade).connect(bus);
+    decks.set(audio, deck);
     // A context made before any user gesture can start suspended, and a
     // suspended context plays the element as silence.
     audio.addEventListener('play', () => {
@@ -104,8 +122,13 @@ function sourceFor(ctx: AudioContext, audio: HTMLAudioElement): MediaElementAudi
     });
     // Wired at launch, before anything plays, so a 'pause' may never come.
     if (audio.paused) sleepWhenIdle(ctx);
+    else {
+      // Wired mid-song (a normalisation gain landing after play()): no 'play' is coming either.
+      playing.add(audio);
+      if (ctx.state === 'suspended') void ctx.resume();
+    }
   }
-  return source;
+  return deck;
 }
 
 function sleepWhenIdle(ctx: AudioContext): void {
@@ -116,17 +139,13 @@ function sleepWhenIdle(ctx: AudioContext): void {
   }, SLEEP_AFTER_MS);
 }
 
-export function applyEqualizer(audio: HTMLAudioElement | null, eq: EqualizerSettings): void {
-  if (!audio || (!eq.enabled && !graph)) return;
-  graph ??= build();
-  const { ctx, input, filters, bassIn, bass } = graph;
-  const source = sourceFor(ctx, audio);
-  if (current && current !== source) current.disconnect();
-  current = source;
-  source.disconnect();
-  if (!eq.enabled) {
+function route(eq: EqualizerSettings | null): void {
+  if (!graph) return;
+  const { ctx, bus, input, filters, bassIn, bass } = graph;
+  bus.disconnect();
+  if (!eq?.enabled) {
     // Off is a straight wire, not ten filters at 0 dB.
-    source.connect(ctx.destination);
+    bus.connect(ctx.destination);
     return;
   }
   const gains = solveGains(eq.gains, ctx.sampleRate);
@@ -147,7 +166,62 @@ export function applyEqualizer(audio: HTMLAudioElement | null, eq: EqualizerSett
   } else {
     tail.connect(ctx.destination);
   }
-  source.connect(input);
+  bus.connect(input);
+}
+
+export function applyEqualizer(audio: HTMLAudioElement | null, eq: EqualizerSettings): void {
+  eqNow = eq;
+  if (!audio || (!eq.enabled && !graph)) return;
+  wire(audio);
+  route(eq);
+}
+
+/** Routes the deck through the graph, building it on first use. Can't be undone. */
+export function wireDeck(audio: HTMLAudioElement): void {
+  wire(audio);
+}
+
+/** Loudness normalisation for whatever the deck holds. Doesn't build the graph to set unity. */
+export function setDeckLevel(audio: HTMLAudioElement, db: number): void {
+  if (!graph && db === 0) return;
+  const gain = 10 ** (db / 20);
+  const { level } = wire(audio);
+  level.gain.cancelScheduledValues(0);
+  // A short glide on a playing deck, so a gain that lands after play() doesn't click.
+  if (audio.paused) level.gain.value = gain;
+  else level.gain.setTargetAtTime(gain, level.context.currentTime, 0.05);
+}
+
+/** Moves a wired deck's crossfade gain to `to` over `seconds`, dropping any ramp in progress. */
+export function fadeDeck(audio: HTMLAudioElement, to: number, seconds = 0, from?: number): void {
+  const deck = decks.get(audio);
+  if (!deck) return;
+  const { gain, context } = deck.fade;
+  const now = context.currentTime;
+  // `gain.value` lags anything scheduled since the last render quantum; pass `from` to start past that.
+  from ??= gain.value;
+  gain.cancelScheduledValues(0);
+  gain.setValueAtTime(from, now);
+  if (seconds > 0) gain.linearRampToValueAtTime(to, now + seconds);
+  else gain.setValueAtTime(to, now);
+}
+
+/** Back to full, dropping any crossfade ramp the deck was left on. */
+export function resetDeckFade(audio: HTMLAudioElement): void {
+  fadeDeck(audio, 1);
+}
+
+/** Ramps `from` out and `to` in over `seconds` on the audio clock, so a throttled window can't stall it. */
+export function crossfade(from: HTMLAudioElement, to: HTMLAudioElement, seconds: number): void {
+  const { fade } = wire(from);
+  const out = fade.gain;
+  const into = wire(to).fade.gain;
+  const now = fade.context.currentTime;
+  // setValueCurveAtTime throws on any overlapping event.
+  out.cancelScheduledValues(0);
+  into.cancelScheduledValues(0);
+  out.setValueCurveAtTime(fadeCurve('out'), now, seconds);
+  into.setValueCurveAtTime(fadeCurve('in'), now, seconds);
 }
 
 export function setEqualizerSink(deviceId: string): void {

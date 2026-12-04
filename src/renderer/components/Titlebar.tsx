@@ -183,7 +183,14 @@ const Titlebar = memo(({ minimal = false }: TitlebarProps) => {
   // Track how many PUSH entries are in our in-app history stack.
   const [navDepth, setNavDepth] = useState(0);
   const isFirstRender = useRef(true);
+  // The router's index into the history stack. A POP can move several entries at once
+  // (a Settings breadcrumb goes back two), or forward.
+  const historyIdx = useRef<number | undefined>(window.history.state?.idx);
   useEffect(() => {
+    const idx: number | undefined = window.history.state?.idx;
+    const moved =
+      idx !== undefined && historyIdx.current !== undefined ? idx - historyIdx.current : -1;
+    historyIdx.current = idx;
     if (isFirstRender.current) {
       isFirstRender.current = false;
       return;
@@ -191,7 +198,7 @@ const Titlebar = memo(({ minimal = false }: TitlebarProps) => {
     if (navigationType === 'PUSH') {
       setNavDepth(d => d + 1);
     } else if (navigationType === 'POP') {
-      setNavDepth(d => Math.max(0, d - 1));
+      setNavDepth(d => Math.max(0, d + moved));
     }
   }, [location.key, navigationType]);
 
