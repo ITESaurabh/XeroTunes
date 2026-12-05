@@ -56,6 +56,10 @@ Run `yarn lint`, `yarn typecheck` and `yarn test` before calling work done.
   Don't add a test framework.
 - Test fixtures use made-up names ("Test Artist", "Song A"), never real artists,
   titles, albums or lyrics. AC/DC is the one allowed exception.
+- Times are stored in UTC: epoch milliseconds from `Date.now()`, or Unix seconds
+  where a service wants them. People see them in their own time zone, through
+  `toLocale…` or local date fields. A date someone reads, a file name included,
+  never comes from `toISOString()`.
 
 ## Dev server
 

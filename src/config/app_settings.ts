@@ -54,6 +54,8 @@ export interface PlaybackSettings {
   loudnessTarget: number;
   /** dB for local songs with no ReplayGain tags and no Quality Check. Never above 0. */
   untaggedGainDb: number;
+  /** Shuffle puts songs played in the last day after the rest; it doesn't drop them. */
+  avoidRecentInShuffle: boolean;
 }
 
 /** Cast receivers run loud, so a device seen for the first time starts low. */
@@ -97,6 +99,10 @@ export interface AppSettings {
   smartRecommendationsEnabled: boolean;
   /** With recommendations on, shuffle follows what the listener stays on and skips. */
   smartShuffleEnabled: boolean;
+  /** Opt-in. Features built on Playback History, like smart playlists, require it on. */
+  playbackHistoryEnabled: boolean;
+  /** 0 keeps it forever. */
+  playbackHistoryDays: number;
   /** Days a station's recently-played entry survives unless it is bookmarked. */
   streamHistoryDays: number;
   windowScale: number;
@@ -106,6 +112,8 @@ export interface AppSettings {
 }
 
 export const STREAM_HISTORY_DAY_OPTIONS: number[] = [1, 3, 7, 15, 30];
+
+export const PLAYBACK_HISTORY_DAY_OPTIONS: number[] = [30, 90, 180, 365, 0];
 
 export const WINDOW_SCALE_OPTIONS: number[] = [0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2];
 export const MIN_WINDOW_SCALE = 0.5;
@@ -160,6 +168,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     normalization: 'off',
     loudnessTarget: -16,
     untaggedGainDb: 0,
+    avoidRecentInShuffle: true,
   },
   library: {
     multiArtistSeparators: [',', '&'],
@@ -182,6 +191,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   moodMultiThread: false,
   smartRecommendationsEnabled: false,
   smartShuffleEnabled: true,
+  playbackHistoryEnabled: false,
+  playbackHistoryDays: 0,
   streamHistoryDays: 3,
   windowScale: 1,
 };

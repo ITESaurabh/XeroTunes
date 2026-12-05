@@ -70,6 +70,8 @@ import { registerMoodIpc, resetRecommendationData } from '../ipc/mood';
 import { registerBackupIpc } from './backup';
 import { registerSourceIpc } from '../ipc/sources';
 import { registerPowerIpc } from '../ipc/power';
+import { registerHistoryIpc } from '../ipc/history';
+import { isPrivate } from '../modules/privateMode';
 import { schemeRoot, withoutAnyCredentials } from '../sources/registry';
 import {
   cancelSync,
@@ -744,11 +746,16 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
 
   // ── Played-times tracking ────────────────────────────────────────────────────
   ipcMain.on('track-played', (_, { trackId }) => {
-    if (!trackId) return;
+    if (!trackId || isPrivate()) return;
     db.prepare(
       'UPDATE Track SET PlayedTimes = COALESCE(PlayedTimes, 0) + 1, LastPlayedAt = ? WHERE Id = ?'
     ).run(Date.now(), trackId);
   });
+  ipcMain.handle('get-recent-plays', (_e, { since }: { since?: unknown } = {}) =>
+    db
+      .prepare('SELECT Id, LastPlayedAt FROM Track WHERE LastPlayedAt >= ?')
+      .all(typeof since === 'number' ? since : Date.now())
+  );
   // Tracks any running scan worker so we never spawn duplicates
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let activeScanWorker: any = null;
@@ -1829,6 +1836,24 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   )
 `
   ).run();
+
+  // One row per listen. Title, artist and album are copied in, so a row outlives
+  // its song and still exports; TrackId then matches nothing, as ids aren't reused.
+  db.prepare(
+    `
+  CREATE TABLE IF NOT EXISTS PlayHistory (
+    Id INTEGER PRIMARY KEY,
+    TrackId INTEGER,
+    Title TEXT NOT NULL,
+    Artist TEXT,
+    Album TEXT,
+    Duration REAL,
+    StartedAt BIGINT NOT NULL,
+    Skipped INTEGER NOT NULL DEFAULT 0
+  )
+`
+  ).run();
+  db.prepare('CREATE INDEX IF NOT EXISTS PlayHistoryStartedAt ON PlayHistory (StartedAt)').run();
 
   // ── Migrations for existing databases ────────────────────────────────────────
   const existingCols = (db.pragma('table_info(Track)') as { name: string }[]).map(c => c.name);
@@ -3160,7 +3185,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   ipcMain.on('stream-meta-start', (_e, { url, streamId }: { url: string; streamId?: number }) => {
     if (!url) return;
     startStreamMeta(url, meta => {
-      const history = streamId != null ? recordStreamTrack(streamId, meta) : null;
+      const history = streamId != null && !isPrivate() ? recordStreamTrack(streamId, meta) : null;
       sendMessageToRendererProcess(mainWin, 'stream-metadata', { ...meta, ...history });
     });
   });
@@ -3386,6 +3411,10 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   registerArtistIpc(mainWin, () => readSettingsFile().artistImageFetchingEnabled);
   registerMoodIpc(mainWin);
   registerPowerIpc(mainWin);
+  registerHistoryIpc(mainWin, () => {
+    const s = readSettingsFile();
+    return { enabled: s.playbackHistoryEnabled, keepDays: Number(s.playbackHistoryDays) || 0 };
+  });
   registerBackupIpc(mainWin, {
     snapshotFavourites,
     restoreFavourites: restoreFavouritesFromBackup,
@@ -3756,7 +3785,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         duration: number;
       }
     ) => {
-      updatePresence(data);
+      if (!isPrivate()) updatePresence(data);
     }
   );
 
@@ -3828,12 +3857,12 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     (_, { provider, enabled }: { provider: ScrobbleProvider; enabled: boolean }) =>
       setScrobblerEnabled(provider, enabled)
   );
-  ipcMain.on('scrobbler-now-playing', (_, track: ScrobblePayload) =>
-    scrobblerNowPlaying(withResolvedArtists(track))
-  );
-  ipcMain.on('scrobbler-scrobble', (_, track: ScrobblePayload) =>
-    scrobbleTrack(withResolvedArtists(track))
-  );
+  ipcMain.on('scrobbler-now-playing', (_, track: ScrobblePayload) => {
+    if (!isPrivate()) scrobblerNowPlaying(withResolvedArtists(track));
+  });
+  ipcMain.on('scrobbler-scrobble', (_, track: ScrobblePayload) => {
+    if (!isPrivate()) scrobbleTrack(withResolvedArtists(track));
+  });
 
   initScrobbler();
 }

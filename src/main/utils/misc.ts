@@ -6,6 +6,12 @@ export interface PictureObject {
   type?: string;
 }
 
+/** YYYY-MM-DD in the user's time zone, for dates people read, like file names. */
+export function localDate(d = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export function writeImageBuffer(imageBuffer: Buffer, savePath: string): void {
   try {
     fs.writeFileSync(savePath, imageBuffer);

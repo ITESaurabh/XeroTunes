@@ -11,6 +11,7 @@ import { MOOD_VERSION } from '../../config/mood';
 import { getProvider } from '../sources/registry';
 import { buildTrackIndex, matchFavourite as matchTrack } from './favouriteMatch';
 import { mergeKnown } from './mergeKnown';
+import { localDate } from './misc';
 import { openSecret, protectionEnabled } from './secrets';
 import type { FavouriteEntry } from './mainProcess';
 
@@ -270,7 +271,16 @@ function partsIO(deps: FavouriteDeps): Record<BackupPart, PartIO> {
              FROM TrackSignal JOIN Track ON Track.Id = TrackSignal.TrackId`
           )
           .all();
-        add('history.json', json({ tracks, signals }));
+        const listens = db
+          .prepare(
+            `SELECT Track.Uri AS uri, Track.FileHash AS hash, PlayHistory.Title AS title,
+                    PlayHistory.Artist AS artist, PlayHistory.Album AS album,
+                    PlayHistory.Duration AS duration, PlayHistory.StartedAt AS startedAt,
+                    PlayHistory.Skipped AS skipped
+             FROM PlayHistory LEFT JOIN Track ON Track.Id = PlayHistory.TrackId`
+          )
+          .all();
+        add('history.json', json({ tracks, signals, listens }));
       },
       restore: ({ read, match }) => {
         const history = parse(read('history.json'));
@@ -285,6 +295,11 @@ function partsIO(deps: FavouriteDeps): Record<BackupPart, PartIO> {
         const signal = db.prepare(
           `INSERT INTO TrackSignal (TrackId, Weight, At) SELECT ?, ?, ?
            WHERE NOT EXISTS (SELECT 1 FROM TrackSignal WHERE TrackId = ? AND At = ?)`
+        );
+        const listen = db.prepare(
+          `INSERT INTO PlayHistory (TrackId, Title, Artist, Album, Duration, StartedAt, Skipped)
+           SELECT ?, ?, ?, ?, ?, ?, ?
+           WHERE NOT EXISTS (SELECT 1 FROM PlayHistory WHERE StartedAt = ? AND Title = ?)`
         );
         const lookup = (t: Row) => {
           const uri = str(t.uri);
@@ -302,7 +317,27 @@ function partsIO(deps: FavouriteDeps): Record<BackupPart, PartIO> {
           const [weight, at] = [num(s.weight), num(s.at)];
           if (id != null && weight != null && at != null) signal.run(id, weight, at, id, at);
         }
-        return { line: `${tracks.length} tracks${missingNote(missing)}`, missing };
+        // A listen whose song isn't in this library still restores, unlinked.
+        const listens = items(history, 'listens');
+        for (const l of listens) {
+          const [title, at] = [str(l.title), num(l.startedAt)];
+          if (!title || at == null) continue;
+          listen.run(
+            lookup(l),
+            title,
+            str(l.artist),
+            str(l.album),
+            num(l.duration),
+            at,
+            num(l.skipped) ? 1 : 0,
+            at,
+            title
+          );
+        }
+        return {
+          line: `${tracks.length} tracks, ${listens.length} Playback History entries${missingNote(missing)}`,
+          missing,
+        };
       },
     },
 
@@ -467,10 +502,6 @@ function partsIO(deps: FavouriteDeps): Record<BackupPart, PartIO> {
   };
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 // ponytail: runs on the main process; fine at a few MB of JSON, move to a
 // utility process if mood data for huge libraries makes the app stall.
 function writeBackup(dest: string, parts: BackupPart[], io: Record<BackupPart, PartIO>): Manifest {
@@ -557,7 +588,7 @@ export function registerBackupIpc(mainWin: BrowserWindow, deps: FavouriteDeps): 
       title: 'Back Up',
       defaultPath: path.join(
         app.getPath('documents'),
-        `${app.getName()} Backup ${today()}.${EXTENSION}`
+        `${app.getName()} Backup ${localDate()}.${EXTENSION}`
       ),
       filters: [{ name: 'XeroTunes Backup', extensions: [EXTENSION] }],
     });

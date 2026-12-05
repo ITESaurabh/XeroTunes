@@ -276,6 +276,14 @@ export function setPauseOnAudioOutputChange(enabled: boolean): void {
   updateSettings({ playback: { ...getPlaybackSettings(), pauseOnAudioOutputChange: enabled } });
 }
 
+export function getAvoidRecentInShuffle(): boolean {
+  return getPlaybackSettings().avoidRecentInShuffle;
+}
+
+export function setAvoidRecentInShuffle(enabled: boolean): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), avoidRecentInShuffle: enabled } });
+}
+
 export function getSleepFadeOut(): boolean {
   return getPlaybackSettings().sleepFadeOut;
 }
@@ -599,6 +607,22 @@ export function getSmartShuffleEnabled(): boolean {
 
 export function setSmartShuffleEnabled(enabled: boolean): void {
   updateSettings({ smartShuffleEnabled: enabled });
+}
+
+export function getPlaybackHistoryEnabled(): boolean {
+  return getSettings().playbackHistoryEnabled;
+}
+
+export function setPlaybackHistoryEnabled(enabled: boolean): void {
+  updateSettings({ playbackHistoryEnabled: enabled });
+}
+
+export function getPlaybackHistoryDays(): number {
+  return getSettings().playbackHistoryDays;
+}
+
+export function setPlaybackHistoryDays(days: number): void {
+  updateSettings({ playbackHistoryDays: days });
 }
 
 export function getStreamHistoryDays(): number {

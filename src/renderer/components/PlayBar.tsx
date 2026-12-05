@@ -122,7 +122,10 @@ import bookmark24Regular from '@iconify/icons-fluent/bookmark-24-regular';
 import bookmark24Filled from '@iconify/icons-fluent/bookmark-24-filled';
 import queue24Regular from '@iconify/icons-fluent/apps-list-24-regular';
 import weatherMoon24Regular from '@iconify/icons-fluent/weather-moon-24-regular';
+import incognito24Regular from '@iconify/icons-fluent/incognito-24-regular';
 import SleepTimerDialog from './SleepTimerDialog';
+import { setPrivateMode, usePrivateMode } from '../utils/privateMode';
+import { notePlayed } from '../utils/recentPlays';
 import {
   sleepGain,
   sleepLabel,
@@ -304,6 +307,21 @@ const PlayPauseIconStyle: React.CSSProperties = { margin: '0.3rem' };
 const AudioElementStyle: React.CSSProperties = { display: 'none' };
 // Under the ~15 s idle timeout after which Chromium can suspend a paused player.
 const GAPLESS_PRELOAD_S = 10;
+
+interface HistoryEntry {
+  trackId: number | null;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  startedAt: number;
+}
+
+/**
+ * `heard` counts ticks while playing, roughly seconds. `hidden` is a listen that ran
+ * in private mode: it stays out of History, play counts and scrobbles to its end.
+ */
+const newListen = (hidden = false) => ({ entry: null as HistoryEntry | null, heard: 0, hidden });
 
 const VolumeStack = styled(Stack, {
   shouldForwardProp: prop => prop !== 'isPhone',
@@ -567,6 +585,9 @@ export default function PlayBar() {
   const [volume, setVolume] = useState(defaultVol);
   const [lastVolume, setLastVolume] = useState(defaultVol > 0 ? defaultVol : 30);
   const [discordEnabled, setDiscordEnabledState] = useState(() => getDiscordEnabled());
+  const privateMode = usePrivateMode();
+  const privateRef = useRef(privateMode);
+  privateRef.current = privateMode;
   const [songInfoOpen, setSongInfoOpen] = useState(false);
   const [editTrack, setEditTrack] = useState<EditableTrack[] | null>(null);
   const [eqOpen, setEqOpen] = useState(false);
@@ -682,10 +703,22 @@ export default function PlayBar() {
   // Refs, not state: the 1Hz tick below reads them without restarting itself.
   const scrobbledRef = useRef(false);
   const trackStartedAtRef = useRef(0);
+  // One song from start to leave, or one loop on repeat-one. The 1Hz tick fills it in.
+  const listenRef = useRef(newListen());
   const startScrobbleWindow = useCallback(() => {
+    // Left before the scrobble point after at least a second of playing: a skip.
+    const { entry, heard } = listenRef.current;
+    if (entry && heard > 0 && !scrobbledRef.current) {
+      ipcRenderer.send('history-add', { ...entry, skipped: true });
+    }
+    listenRef.current = newListen(privateRef.current);
     scrobbledRef.current = false;
     trackStartedAtRef.current = Math.floor(Date.now() / 1000);
   }, []);
+  // Turning private mode off mid-song would otherwise record the song it was hiding.
+  useEffect(() => {
+    if (privateMode) listenRef.current = newListen(true);
+  }, [privateMode]);
 
   const artistNames = React.useMemo(() => {
     // Split only on the comma that GROUP_CONCAT uses to join multiple distinct
@@ -1395,6 +1428,12 @@ export default function PlayBar() {
   }, [state.track?.Id, artistNames, isLive]);
   const scrobbleMetaRef = useRef(scrobbleMeta);
   scrobbleMetaRef.current = scrobbleMeta;
+  const historyMetaRef = useRef({ title: '', artist: '', album: '' });
+  historyMetaRef.current = {
+    title: String(state.track?.Title ?? ''),
+    artist: artistNames.join(', '),
+    album: String(state.track?.AlbumTitle ?? ''),
+  };
 
   useEffect(() => {
     // Duration 0 is any live audio, including a radio URL that came in via a playlist rather than the Streams view.
@@ -1414,7 +1453,8 @@ export default function PlayBar() {
     if (paused || !trackId || !trackUri || !duration || duration <= 0) return;
     const src = toMediaSrc(trackUri);
 
-    const tick = () => {
+    // Off for the tick that runs when the effect starts: no time has been heard yet.
+    const tick = (counts = true) => {
       const audio = audioRef.current;
       if (!audio) return;
       const pos = audio.currentTime;
@@ -1438,17 +1478,32 @@ export default function PlayBar() {
       // still holds the old song, whose position would count toward the new one.
       if (audio.getAttribute('src') !== src) return;
 
-      if (!playedCountedRef.current && pos / duration >= 0.7) {
+      const listen = listenRef.current;
+      // The element's length, not `duration`, which keeps the last song's until metadata loads.
+      // Songs of 30 s or less never reach the scrobble point, so History leaves them out.
+      if (!listen.entry && !listen.hidden && audio.duration > 30) {
+        listen.entry = {
+          trackId: typeof trackId === 'number' ? trackId : null,
+          ...historyMetaRef.current,
+          duration: audio.duration,
+          startedAt: Date.now(),
+        };
+      }
+      if (counts) listen.heard++;
+
+      if (!playedCountedRef.current && !listen.hidden && pos / duration >= 0.7) {
         playedCountedRef.current = true;
         ipcRenderer.send('track-played', { trackId });
+        notePlayed(trackId);
       }
 
       // Last.fm's rule: tracks over 30s count at half their length or 4
       // minutes in, whichever comes first. ListenBrainz uses the same one.
       if (!scrobbledRef.current && duration > 30 && pos >= Math.min(duration / 2, 240)) {
         scrobbledRef.current = true;
+        if (listen.entry) ipcRenderer.send('history-add', { ...listen.entry, skipped: false });
         const meta = scrobbleMetaRef.current;
-        if (meta) {
+        if (meta && !listen.hidden) {
           ipcRenderer.send('scrobbler-scrobble', {
             ...meta,
             duration,
@@ -1458,7 +1513,7 @@ export default function PlayBar() {
       }
     };
 
-    tick();
+    tick(false);
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [paused, duration, state.track?.Id, trackUri]);
@@ -1630,8 +1685,9 @@ export default function PlayBar() {
     sendDiscordUpdate(audioRef.current?.currentTime ?? 0);
     // Title is a dep because a stream keeps one track id across songs. sendDiscordUpdate
     // isn't: it's rebuilt with every track object and would resend presence on row refreshes.
+    // Private mode is, so presence comes back when it's turned off.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.track?.Id, state.track?.Title, paused, discordEnabled, duration]);
+  }, [state.track?.Id, state.track?.Title, paused, discordEnabled, duration, privateMode]);
   // ── End Discord Rich Presence sync ──────────────────────────────────
 
   // Set while a hand or the needle is on the record: the element is silent and
@@ -2515,7 +2571,8 @@ export default function PlayBar() {
                 onClick={handleDiscordToggle}
                 aria-label="discord presence"
                 title={discordEnabled ? 'Discord Presence: On' : 'Discord Presence: Off'}
-                enabled={discordEnabled}
+                enabled={discordEnabled && !privateMode}
+                disabled={privateMode}
               >
                 <DiscordIcon viewBox="0 0 24 24" className="icon-themed" width={22} height={22} />
               </DiscordIconButton>
@@ -2670,7 +2727,13 @@ export default function PlayBar() {
             Sleep timer
           </ListItemText>
         </MenuItem>
-        <MenuItem onClick={handleOpenDeviceMenu}>
+        <MenuItem onClick={runMenuAction(() => setPrivateMode(!privateMode))}>
+          <ListItemIcon>
+            <Icon icon={incognito24Regular} width={20} />
+          </ListItemIcon>
+          <ListItemText secondary={privateMode ? 'On' : undefined}>Private mode</ListItemText>
+        </MenuItem>
+        <MenuItem onClick={handleOpenDeviceMenu} disabled={isCasting}>
           <ListItemIcon>
             <Icon icon={speaker224Regular} width={20} />
           </ListItemIcon>

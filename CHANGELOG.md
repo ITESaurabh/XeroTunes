@@ -9,11 +9,17 @@
 - Added ReplayGain with loudness target options to Settings > Playback
 - Added the Changelog on first launch after an update, so you can see what's new.
 - Added Watch music folders to Settings > Library, which adds and removes songs as files change in your music folders.
-- Added drag and drop feature. Dropping a file simply playes it. Dropping a folder will add it as a source.
+- Added drag and drop feature. Dropping a file simply plays it. Dropping a folder will add it as a source.
 - Added opening songs with XeroTunes from Finder on macOS, with Open With or by dropping them on the Dock icon.
+- Added Playback History to Settings > Privacy, off by default: a list of the songs you've played, with an option to show the ones you skipped. You choose how long it's kept.
+- Added Export and Import to Playback History, using the Rockbox .scrobbler.log file that scrobble upload tools and other XeroTunes installs read.
+- Added Private mode to Settings > Privacy and the player's right-click menu. It pauses scrobbling, Discord Presence, Playback History and play counts until you turn it off or close the app.
 
 ### Changed
 
+- Changed shuffle to play songs you've heard in the last day after the rest, so a new shuffle doesn't open with them. Turn it off in Settings > Playback > Avoid recently played.
+- Changed Smart Recommendations to forget listens and skips after 6 months instead of a year.
+- Disabled Audio output in the player's right-click menu while casting, since the sound plays on the cast device.
 - Revamped Settings screen 
 - Changed Smart Shuffle to judge a song by how long you listened to it, not by where you left it.
 - Changed the volume slider to follow loudness evenly, so the low end no longer jumps and the top half no longer barely changes. A saved volume plays as loud as before, so the slider now shows a higher number.
@@ -23,6 +29,7 @@
 
 ### Fixed
 
+- Fixed backup file names sometimes carrying the wrong date, because the date came from UTC rather than your time zone.
 - Fixed deleted songs staying in the library when their music folder was empty or had a subfolder that couldn't be read, and empty folders showing as Offline.
 - Fixed the Offline label in Music Sources not updating when a drive was unplugged or plugged back in until Settings was reopened.
 - Fixed songs from your library opened with XeroTunes from File Explorer playing without their cover and not counting as a play.

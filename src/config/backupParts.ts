@@ -45,7 +45,7 @@ export const BACKUP_PARTS: Array<{
   {
     id: 'history',
     label: 'Play history',
-    detail: 'Play counts, last played, and smart shuffle history',
+    detail: 'Play counts, last played, Playback History and smart shuffle history',
     defaultOn: true,
   },
   {

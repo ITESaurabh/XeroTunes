@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import { ipcMain, type BrowserWindow } from 'electron';
 import db from '../db';
+import { isPrivate } from '../modules/privateMode';
 import { APP_CONF_FOLDER } from '../../config/core_config';
 
 /**
@@ -140,12 +141,14 @@ export function registerMoodIpc(mainWin: BrowserWindow): void {
      )`
   ).run();
   const DAY = 24 * 60 * 60 * 1000;
-  // A year is more taste than a recommender should carry.
-  db.prepare('DELETE FROM TrackSignal WHERE At < ?').run(Date.now() - 365 * DAY);
+  // Kept only as long as it's read: older taste says little about now.
+  const SIGNAL_DAYS = 180;
+  db.prepare('DELETE FROM TrackSignal WHERE At < ?').run(Date.now() - SIGNAL_DAYS * DAY);
 
   ipcMain.on(
     'log-track-signal',
     (_e, { trackId, weight }: { trackId?: unknown; weight?: unknown } = {}) => {
+      if (isPrivate()) return;
       if (!Number.isInteger(trackId) || typeof weight !== 'number' || !Number.isFinite(weight))
         return;
       db.prepare('INSERT INTO TrackSignal (TrackId, Weight, At) VALUES (?, ?, ?)').run(
@@ -163,7 +166,7 @@ export function registerMoodIpc(mainWin: BrowserWindow): void {
         `SELECT TrackId, SUM(Weight > 0) AS Stays, SUM(Weight < 0) AS Skips
          FROM TrackSignal WHERE At >= ? GROUP BY TrackId`
       )
-      .all(now - 180 * DAY);
+      .all(now - SIGNAL_DAYS * DAY);
     // What the listener stayed on in the last three hours, or within two hours
     // of this time of day in the last month: the best guess at their mood now.
     const hourNow = new Date(now).getHours();

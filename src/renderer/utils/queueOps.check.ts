@@ -1,10 +1,12 @@
 /** Self-check: run with `node src/renderer/utils/queueOps.check.ts`. */
 import assert from 'node:assert';
 import {
+  deferRecent,
   insertUnique,
   markPlaying,
   queuedAround,
   removeQueueEntry,
+  RECENT_PLAY_MS,
   unshuffle,
 } from './queueOps.ts';
 
@@ -84,3 +86,18 @@ const y = e(11, true);
 const back = unshuffle([s3, x, s1, s4, y, s2], [1, 2, 3, 4, 10, 11], 0);
 assert.deepEqual(back.queue.map(t => t.Id), [1, 2, 3, 10, 4, 11]);
 assert.equal(back.queue[back.index], s3);
+
+// deferRecent: the last day's plays go to the back; both groups keep their shuffled order.
+const now = 100 * RECENT_PLAY_MS;
+const playedAt = new Map([
+  [2, now - 60_000],
+  [4, now - 2 * RECENT_PLAY_MS],
+  [5, now - RECENT_PLAY_MS + 60_000],
+]);
+const at = (id: string | number) => playedAt.get(id as number);
+assert.deepEqual(
+  deferRecent([e(5), e(1), e(2), e(3), e(4)], at, now).map(t => t.Id),
+  [1, 3, 4, 5, 2]
+);
+assert.deepEqual(deferRecent([e(5), e(2)], at, now).map(t => t.Id), [5, 2]);
+assert.deepEqual(deferRecent([e(1), e(3)], at, now).map(t => t.Id), [1, 3]);

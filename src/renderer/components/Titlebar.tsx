@@ -29,6 +29,7 @@ import chevronUpIcon from '@iconify/icons-fluent/chevron-up-16-regular';
 import menuIcon from '@iconify/icons-fluent/line-horizontal-3-20-filled';
 import downloadIcon from '@iconify/icons-fluent/arrow-download-16-filled';
 import restartIcon from '@iconify/icons-fluent/arrow-clockwise-16-filled';
+import incognitoIcon from '@iconify/icons-fluent/incognito-20-filled';
 import AppIcon from 'svg-react-loader?name=AppIcon!../../assets/logo.svg';
 import { Icon } from '@iconify/react';
 import { store } from '../utils/store';
@@ -36,6 +37,7 @@ import { CAST_STOP_EVENT } from '../utils/LocStoreUtil';
 import { confirmNavigation } from '../utils/navGuard';
 import MainDrawer from './MainDrawer';
 import { runUpdate, useUpdateStatus } from '../utils/useUpdateStatus';
+import { setPrivateMode, usePrivateMode } from '../utils/privateMode';
 import type { UpdateStatus } from '../../main/modules/updateCheck';
 import { TitleBarStyle } from '../../config/app_settings';
 import GnomeCloseIcon from 'svg-react-loader?name=GnomeCloseIcon!../../assets/icons/gnome-close.svg';
@@ -161,6 +163,7 @@ const Titlebar = memo(({ minimal = false }: TitlebarProps) => {
   const navigationType = useNavigationType();
   const update = useUpdateStatus();
   const updateLabel = minimal ? undefined : UPDATE_LABELS[update.state];
+  const privateMode = usePrivateMode();
 
   const effectiveStyle = useMemo(
     () => resolveEffectiveStyle(state.titleBarStyle, currOs),
@@ -380,6 +383,22 @@ const Titlebar = memo(({ minimal = false }: TitlebarProps) => {
             >
               <Icon icon={castFilledIcon} width={14} className="cast-pill-icon" />
               {!isPhone && <span className="pill-label">{state.castDeviceName || 'Casting'}</span>}
+            </TitlePill>
+          </Tooltip>
+        )}
+
+        {privateMode && (
+          <Tooltip
+            arrow
+            title="Private mode: no scrobbling, Discord Presence, Playback History or play counts. Click to turn it off."
+          >
+            <TitlePill
+              aria-label="Turn off private mode"
+              onClick={() => setPrivateMode(false)}
+              sx={{ WebkitAppRegion: 'no-drag', ...inactiveChromeSx }}
+            >
+              <Icon icon={incognitoIcon} width={14} />
+              {!isPhone && <span className="pill-label">Private</span>}
             </TitlePill>
           </Tooltip>
         )}

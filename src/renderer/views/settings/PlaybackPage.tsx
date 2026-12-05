@@ -8,11 +8,13 @@ import crossfadeIcon from '@iconify/icons-fluent/arrow-swap-24-regular';
 import gaugeIcon from '@iconify/icons-fluent/gauge-24-regular';
 import targetIcon from '@iconify/icons-fluent/target-24-regular';
 import preampIcon from '@iconify/icons-fluent/data-bar-vertical-24-regular';
+import recentIcon from '@iconify/icons-fluent/history-dismiss-24-regular';
 import XTSwitch from '../../components/XTSwitch';
 import AmbionHelp from '../../components/AmbionHelp';
 import SurroundSyncDialog from '../../components/SurroundSyncDialog';
 import {
   getAudioOutputDeviceId,
+  getAvoidRecentInShuffle,
   getLoudnessTarget,
   getNormalization,
   getPauseOnAudioOutputChange,
@@ -21,6 +23,7 @@ import {
   getUntaggedGain,
   isSurroundAvailable,
   setAudioOutputDeviceId,
+  setAvoidRecentInShuffle,
   setLoudnessTarget,
   setNormalization,
   setPauseOnAudioOutputChange,
@@ -76,6 +79,7 @@ export default function PlaybackPage({ open }: { open: (_id: 'transitions') => v
   const [pauseOnOutputChange, setPauseOnOutputChangeState] = React.useState(
     getPauseOnAudioOutputChange
   );
+  const [avoidRecent, setAvoidRecentState] = React.useState(getAvoidRecentInShuffle);
   const [perDeviceVolume, setPerDeviceVolumeState] = React.useState(getPerDeviceVolumeEnabled);
 
   React.useEffect(() => {
@@ -265,6 +269,25 @@ export default function PlaybackPage({ open }: { open: (_id: 'transitions') => v
             onCommit={setUntaggedGain}
           />
         </SettingsRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="Shuffle">
+        <SettingsRow
+          icon={recentIcon}
+          titleId="playback-avoid-recent"
+          title="Avoid recently played"
+          description="Songs you've heard in the last day play after the rest. Turn it off to let favourites come round again sooner."
+          control={
+            <XTSwitch
+              checked={avoidRecent}
+              inputProps={{ 'aria-labelledby': 'playback-avoid-recent' }}
+              onChange={e => {
+                setAvoidRecentState(e.target.checked);
+                setAvoidRecentInShuffle(e.target.checked);
+              }}
+            />
+          }
+        />
       </SettingsGroup>
 
       <SurroundSyncDialog

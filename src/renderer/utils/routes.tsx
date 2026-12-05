@@ -11,6 +11,7 @@ const AllArtists = lazy(() => import('../views/artists/AllArtists'));
 const ArtistDetail = lazy(() => import('../views/artists/ArtistDetail'));
 const Settings = lazy(() => import('../views/Settings'));
 const RecentlyAdded = lazy(() => import('../views/RecentlyAdded'));
+const History = lazy(() => import('../views/History'));
 const Favourites = lazy(() => import('../views/Favourites'));
 const Playlists = lazy(() => import('../views/Playlists'));
 const PlaylistDetail = lazy(() => import('../views/PlaylistDetail'));
@@ -206,6 +207,14 @@ const routes = [
         element: (
           <Page>
             <RecentlyAdded />
+          </Page>
+        ),
+      },
+      {
+        path: 'history',
+        element: (
+          <Page>
+            <History />
           </Page>
         ),
       },

@@ -24,6 +24,7 @@ import {
   removeQueueEntry,
   unshuffle,
 } from './queueOps';
+import { holdBackRecent } from './recentPlays';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -327,7 +328,8 @@ function reducer(state: AppState, action: AppAction): AppState {
           const j = Math.floor(Math.random() * (i + 1));
           [others[i], others[j]] = [others[j], others[i]];
         }
-        finalQueue = startTrack ? [startTrack, ...others] : others;
+        const rest = holdBackRecent(others);
+        finalQueue = startTrack ? [startTrack, ...rest] : rest;
         finalIndex = 0;
       }
 
@@ -509,7 +511,7 @@ function reducer(state: AppState, action: AppAction): AppState {
           const j = Math.floor(Math.random() * (i + 1));
           [otherTracks[i], otherTracks[j]] = [otherTracks[j], otherTracks[i]];
         }
-        const rest = [...next, ...otherTracks, ...later];
+        const rest = [...next, ...holdBackRecent(otherTracks), ...later];
         const shuffledQueue = currentTrack ? [currentTrack, ...rest] : rest;
         return { ...state, isShuffle: true, queue: shuffledQueue, queueIndex: 0 };
       } else {

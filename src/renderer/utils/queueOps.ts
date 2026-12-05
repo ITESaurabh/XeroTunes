@@ -88,3 +88,18 @@ export function unshuffle<T extends Entry>(
     index: Math.max(0, at - 1),
   };
 }
+
+export const RECENT_PLAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Each group keeps its shuffled order: sorting the recent ones by when they played
+ * would replay a short playlist in the same order every time.
+ */
+export function deferRecent<T extends Entry>(
+  tracks: T[],
+  playedAt: (_id: string | number) => number | undefined,
+  now: number
+): T[] {
+  const isRecent = (t: T) => now - (playedAt(t.Id) ?? -Infinity) < RECENT_PLAY_MS;
+  return [...tracks.filter(t => !isRecent(t)), ...tracks.filter(isRecent)];
+}

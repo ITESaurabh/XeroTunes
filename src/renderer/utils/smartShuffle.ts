@@ -8,6 +8,7 @@ import { useEffect, useRef, useSyncExternalStore, type Dispatch } from 'react';
 import { getMoodUseLyrics, getSettings, PLAYBACK_TICK_EVENT } from './LocStoreUtil';
 import { moodOf, type LyricFeatures } from './moodScore';
 import { queuedAround } from './queueOps';
+import { holdBackRecent } from './recentPlays';
 import {
   heardBetween,
   MAX_SIGNALS,
@@ -232,12 +233,14 @@ export function useSmartShuffle(state: AppState, dispatch: Dispatch<AppAction>):
     const { next, later } = queuedAround(s.queue, at);
     const upcoming = s.queue.filter((t, i) => i > at && !t.Queued);
     if (upcoming.length < 2) return;
-    const ranked = rerank(
+    const reranked = rerank(
       upcoming,
       t => known.get(t.Id),
       signals,
       t => history.get(t.Id)
     );
+    // After ranking, so a favourite heard today isn't pulled back to the front.
+    const ranked = holdBackRecent(reranked);
     if (ranked.every((t, i) => t === upcoming[i])) return;
     dispatch({
       type: 'REORDER_QUEUE',

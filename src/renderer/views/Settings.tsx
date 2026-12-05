@@ -66,6 +66,8 @@ import moodIcon from '@iconify/icons-fluent/headphones-sound-wave-24-regular';
 import lyricsIcon from '@iconify/icons-fluent/text-quote-24-regular';
 import historyIcon from '@iconify/icons-fluent/history-24-regular';
 import lockIcon from '@iconify/icons-fluent/lock-closed-24-regular';
+import incognitoIcon from '@iconify/icons-fluent/incognito-24-regular';
+import keepForIcon from '@iconify/icons-fluent/calendar-clock-24-regular';
 import crossfadeIcon from '@iconify/icons-fluent/arrow-swap-24-regular';
 import desktopIcon from '@iconify/icons-fluent/desktop-24-regular';
 import alertIcon from '@iconify/icons-fluent/alert-24-regular';
@@ -75,12 +77,13 @@ import GnomeCloseIcon from 'svg-react-loader?name=GnomeCloseIcon!../../assets/ic
 import GnomeMinimizeIcon from 'svg-react-loader?name=GnomeMinimizeIcon!../../assets/icons/gnome-minimize.svg';
 import GnomeResizeIcon from 'svg-react-loader?name=GnomeResizeIcon!../../assets/icons/gnome-resize.svg';
 import { useIpc } from '../state/ipc';
+import { setPrivateMode, usePrivateMode } from '../utils/privateMode';
 import { store } from '../utils/store';
 import { motion, useReducedMotion } from 'motion/react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import TransitionsPage from './settings/TransitionsPage';
 import PlaybackPage from './settings/PlaybackPage';
-import { SettingsGroup, SettingsNavCard } from './settings/SettingsList';
+import { SettingsGroup, SettingsNavCard, SettingsSubRow } from './settings/SettingsList';
 import { SETTINGS_PAGES, type SettingsPageId } from './settings/settingsTree';
 import {
   featureGroupSx,
@@ -119,6 +122,10 @@ import {
   setMultiArtistExceptions,
   getWatchFolders,
   setWatchFolders,
+  getPlaybackHistoryEnabled,
+  setPlaybackHistoryEnabled,
+  getPlaybackHistoryDays,
+  setPlaybackHistoryDays,
   getThemeMode,
   getAllThemes,
   saveCustomTheme,
@@ -135,6 +142,7 @@ import { MOOD_WORKERS, moodScan, useMoodScan } from '../utils/moodScan';
 import { forgetListeningHistory, refreshSmartShuffle } from '../utils/smartShuffle';
 import {
   STREAM_HISTORY_DAY_OPTIONS,
+  PLAYBACK_HISTORY_DAY_OPTIONS,
   WINDOW_SCALE_OPTIONS,
   TitleBarStyle,
   ThemeMode,
@@ -181,6 +189,16 @@ type SubpageId = SettingsPageId;
 const PAGE_COMPONENTS: Partial<
   Record<SubpageId, React.ComponentType<{ open: (_id: SubpageId) => void }>>
 > = { playback: PlaybackPage, transitions: TransitionsPage };
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KEEP_LABELS: Record<number, string> = {
+  30: '1 month',
+  90: '3 months',
+  180: '6 months',
+  365: '1 year',
+  0: 'Forever',
+};
+const keepLabel = (days: number) => KEEP_LABELS[days] ?? `${days} days`;
+
 const PAGE_ICONS: Record<SubpageId, IconifyIcon> = {
   playback: speakerIcon,
   transitions: crossfadeIcon,
@@ -675,6 +693,8 @@ interface ScrobblerRowProps {
   onStartWebAuth: (baseUrl: string) => void;
   onFinishWebAuth: () => void;
   onConnectToken: (token: string, baseUrl: string) => void;
+  /** Private mode is on: the switch shows off, and the saved choice comes back after. */
+  paused: boolean;
 }
 
 const ScrobblerRow: React.FC<ScrobblerRowProps> = ({
@@ -687,6 +707,7 @@ const ScrobblerRow: React.FC<ScrobblerRowProps> = ({
   onStartWebAuth,
   onFinishWebAuth,
   onConnectToken,
+  paused,
 }) => {
   const [baseUrl, setBaseUrl] = React.useState(status.baseUrl ?? '');
   const [token, setToken] = React.useState('');
@@ -697,7 +718,7 @@ const ScrobblerRow: React.FC<ScrobblerRowProps> = ({
     : status.connected
       ? `Connected as ${status.username ?? 'your account'}${
           status.pending ? ` - ${status.pending} waiting to send` : ''
-        }`
+        }${paused ? ' - Paused in private mode' : ''}`
       : awaitingApproval
         ? `Approve ${APP_DISPLAY_NAME} in your browser, then finish here`
         : SCROBBLER_BLURBS[status.provider];
@@ -718,7 +739,8 @@ const ScrobblerRow: React.FC<ScrobblerRowProps> = ({
         {status.connected ? (
           <>
             <XTSwitch
-              checked={status.enabled}
+              checked={status.enabled && !paused}
+              disabled={paused}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => onToggle(e.target.checked)}
             />
             <Button size="small" variant="outlined" disabled={busy} onClick={onDisconnect}>
@@ -782,6 +804,11 @@ const Settings: React.FC = () => {
   const [overlayEnabled, setOverlayEnabledState] = React.useState<boolean>(getOverlayEnabled);
   const [startInVinyl, setStartInVinyl] = React.useState<boolean>(getStartInVinylMode);
   const [watchFolders, setWatchFoldersState] = React.useState<boolean>(getWatchFolders);
+  const privateMode = usePrivateMode();
+  const [playbackHistory, setPlaybackHistoryState] =
+    React.useState<boolean>(getPlaybackHistoryEnabled);
+  const [playbackHistoryDays, setPlaybackHistoryDaysState] =
+    React.useState<number>(getPlaybackHistoryDays);
   const [artistImageFetchEnabled, setArtistImageFetchEnabledState] = React.useState<boolean>(
     getArtistImageFetchingEnabled()
   );
@@ -827,6 +854,29 @@ const Settings: React.FC = () => {
   );
   const { invokeEventToMainProcess, sendEventToMainProcess } = useIpc();
   const confirm = useConfirm();
+  // A shorter range deletes for good, so it asks first, naming how many go.
+  const handlePlaybackHistoryDays = async (next: number) => {
+    const shorter = next > 0 && (playbackHistoryDays === 0 || next < playbackHistoryDays);
+    if (shorter) {
+      const older = (await invokeEventToMainProcess('count-play-history-before', {
+        before: Date.now() - next * DAY_MS,
+      }).catch(() => 0)) as number;
+      if (older > 0) {
+        const ok = await confirm({
+          title: 'Delete older Playback History?',
+          message: `Delete ${older === 1 ? '1 song' : `${older} songs`} played more than ${keepLabel(next)} ago?`,
+          detail: 'Songs played since then are kept.',
+          confirmLabel: 'Delete',
+          destructive: true,
+        });
+        if (!ok) return;
+      }
+    }
+    setPlaybackHistoryDaysState(next);
+    setPlaybackHistoryDays(next);
+    if (shorter)
+      void invokeEventToMainProcess('prune-play-history', undefined).catch(() => undefined);
+  };
   const { state, dispatch } = useContext(store);
   const settingsScrollRef = React.useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
@@ -1486,7 +1536,7 @@ const Settings: React.FC = () => {
                     secondary={
                       listeningHistory > 0
                         ? `${listeningHistory === 1 ? '1 listen or skip' : `${listeningHistory} listens and skips`} remembered on this computer for recommendation engine.`
-                        : 'Nothing yet. Tracks you listen to and skip are remembered on this computer for up to a year'
+                        : 'Nothing yet. Tracks you listen to and skip are remembered on this computer for 6 months'
                     }
                   />
                   <Button
@@ -1796,6 +1846,7 @@ const Settings: React.FC = () => {
             status={s}
             busy={scrobblerBusy === s.provider}
             awaitingApproval={awaitingApproval === s.provider}
+            paused={privateMode}
             actionError={scrobblerError?.provider === s.provider ? scrobblerError.message : null}
             onToggle={enabled =>
               runScrobblerAction(s.provider, () =>
@@ -1844,6 +1895,76 @@ const Settings: React.FC = () => {
     ),
     security: () => (
       <List>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={incognitoIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            primary="Private mode"
+            secondary="Pauses scrobbling, Discord Presence, Playback History and play counts until you turn it off or close the app"
+          />
+          <XTSwitch
+            checked={privateMode}
+            onChange={e => setPrivateMode(e.target.checked)}
+            sx={{ mr: 0.5 }}
+          />
+        </ListItem>
+        <Box component="li" sx={featureGroupSx}>
+          <List disablePadding>
+            <ListItem>
+              <ListItemIcon>
+                <Icon icon={historyIcon} width={'2rem'} />
+              </ListItemIcon>
+              <ListItemText
+                id="switch-list-label-playback-history"
+                primary="Playback History"
+                secondary="Keep a list of the songs you play and skip. Smart playlists and other features that look back at what you played need it."
+              />
+              {/* Open works with it off too, so a list kept earlier can still be seen and cleared. */}
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={() => void navigate('/main_window/history')}
+                sx={{ mr: 2, flexShrink: 0 }}
+              >
+                Open
+              </Button>
+              <XTSwitch
+                checked={playbackHistory}
+                className={playbackHistory ? QUIET_SWITCH : undefined}
+                onChange={e => {
+                  setPlaybackHistoryState(e.target.checked);
+                  setPlaybackHistoryEnabled(e.target.checked);
+                }}
+                inputProps={{ 'aria-labelledby': 'switch-list-label-playback-history' }}
+                sx={{ mr: 0.5 }}
+              />
+            </ListItem>
+            <Collapse in={playbackHistory} unmountOnExit>
+              <List disablePadding sx={subOptionsSx}>
+                <SettingsSubRow
+                  icon={keepForIcon}
+                  label="Keep history for"
+                  labelId="select-playback-history-days"
+                >
+                  <Select
+                    size="small"
+                    value={playbackHistoryDays}
+                    onChange={e => void handlePlaybackHistoryDays(Number(e.target.value))}
+                    inputProps={{ 'aria-labelledby': 'select-playback-history-days' }}
+                    sx={{ minWidth: 120 }}
+                  >
+                    {PLAYBACK_HISTORY_DAY_OPTIONS.map(days => (
+                      <MenuItem key={days} value={days}>
+                        {keepLabel(days)}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </SettingsSubRow>
+              </List>
+            </Collapse>
+          </List>
+        </Box>
         <ListItem>
           <ListItemIcon>
             <Icon icon={lockIcon} width={'2rem'} />

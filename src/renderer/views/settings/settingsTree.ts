@@ -42,7 +42,7 @@ export const ROOT_SETTINGS: string[] = [
 export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
   playback: {
     title: 'Playback',
-    summary: 'Output device, Ambion surround, crossfade and fades, ReplayGain',
+    summary: 'Output device, Ambion surround, crossfade and fades, ReplayGain, shuffle',
     settings: [
       'Output device',
       'Ambion',
@@ -52,6 +52,7 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
       'ReplayGain',
       'Target loudness',
       'Preamp for songs without ReplayGain info',
+      'Avoid recently played',
     ],
   },
   transitions: {
@@ -111,8 +112,8 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
     settings: ['Last.fm', 'Libre.fm', 'ListenBrainz', 'GNU FM Server'],
   },
   security: {
-    title: 'Security',
-    summary: 'Encrypt saved sign-ins',
-    settings: ['Encrypt saved sign-ins'],
+    title: 'Privacy & Security',
+    summary: 'Private mode, Playback History, encrypt saved sign-ins',
+    settings: ['Private mode', 'Playback History', 'Keep history for', 'Encrypt saved sign-ins'],
   },
 };
