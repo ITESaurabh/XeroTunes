@@ -87,8 +87,13 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
   },
   display: {
     title: 'Display',
-    summary: 'Start in Vinyl Mode, window scaling, scrollbars',
-    settings: ['Start in Vinyl Mode', 'Window Scaling', 'Always show scrollbars'],
+    summary: 'Start in Vinyl Mode, last screen, window scaling, scrollbars',
+    settings: [
+      'Start in Vinyl Mode',
+      'Open on the last screen',
+      'Window Scaling',
+      'Always show scrollbars',
+    ],
   },
   streams: {
     title: 'Streams',

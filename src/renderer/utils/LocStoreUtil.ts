@@ -537,6 +537,14 @@ export function setStartInVinylMode(enabled: boolean): void {
   updateSettings({ startInVinylMode: enabled });
 }
 
+export function getRememberWindow(): boolean {
+  return getSettings().rememberWindow;
+}
+
+export function setRememberWindow(enabled: boolean): void {
+  updateSettings({ rememberWindow: enabled });
+}
+
 export function getQueueShowPlayed(): boolean {
   return getSettings().queueShowPlayed;
 }

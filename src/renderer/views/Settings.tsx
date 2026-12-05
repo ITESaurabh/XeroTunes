@@ -42,6 +42,7 @@ import vinylIcon from '@iconify/icons-fluent/record-24-regular';
 import speakerIcon from '@iconify/icons-fluent/speaker-2-24-regular';
 import syncIcon from '@iconify/icons-fluent/arrow-sync-24-regular';
 import zoomIcon from '@iconify/icons-fluent/zoom-in-24-regular';
+import windowIcon from '@iconify/icons-fluent/window-24-regular';
 import accessibilityIcon from '@iconify/icons-fluent/accessibility-24-regular';
 import FloatingScrollbar from '../components/FloatingScrollbar';
 import streamIcon from '@iconify/icons-fluent/live-24-regular';
@@ -98,6 +99,8 @@ import {
   setOverlayEnabled,
   getStartInVinylMode,
   setStartInVinylMode,
+  getRememberWindow,
+  setRememberWindow,
   WINDOW_SCALE_EVENT,
   getArtistImageFetchingEnabled,
   getMoodAnalysisEnabled,
@@ -803,6 +806,7 @@ const Settings: React.FC = () => {
   const [resetExpanded, setResetExpanded] = React.useState<boolean>(false);
   const [overlayEnabled, setOverlayEnabledState] = React.useState<boolean>(getOverlayEnabled);
   const [startInVinyl, setStartInVinyl] = React.useState<boolean>(getStartInVinylMode);
+  const [rememberWindow, setRememberWindowState] = React.useState<boolean>(getRememberWindow);
   const [watchFolders, setWatchFoldersState] = React.useState<boolean>(getWatchFolders);
   const privateMode = usePrivateMode();
   const [playbackHistory, setPlaybackHistoryState] =
@@ -816,6 +820,8 @@ const Settings: React.FC = () => {
   const [moodLyrics, setMoodLyricsState] = React.useState<boolean>(getMoodUseLyrics);
   const [moodMultiThread, setMoodMultiThreadState] = React.useState<boolean>(getMoodMultiThread);
   const mood = useMoodScan();
+  const showMultiThread =
+    moodEnabled && (mood.status === 'running' || mood.status === 'downloading') && MOOD_WORKERS > 1;
   const [smartRec, setSmartRecState] = React.useState<boolean>(getSmartRecommendationsEnabled);
   const [smartShuffle, setSmartShuffleState] = React.useState<boolean>(getSmartShuffleEnabled);
   const [listeningHistory, setListeningHistory] = React.useState(0);
@@ -1393,32 +1399,30 @@ const Settings: React.FC = () => {
               {/* Only worth choosing while a scan runs: afterwards new tracks come a few at a
                       time. Shown from the model download on, so the first scan can start fast;
                       ticking it mid-scan restarts the scan with more workers, losing nothing. */}
-              {moodEnabled &&
-                (mood.status === 'running' || mood.status === 'downloading') &&
-                MOOD_WORKERS > 1 && (
-                  <Tooltip
-                    enterTouchDelay={0}
-                    title="Analyse several tracks at once. The scan finishes sooner but uses more processor and memory, so the computer can feel slow until it ends."
-                  >
-                    <FormControlLabel
-                      label="Multi-threaded scan"
-                      sx={{ mr: 2, minHeight: 44 }}
-                      control={
-                        <Checkbox
-                          checked={moodMultiThread}
-                          onChange={e => {
-                            setMoodMultiThreadState(e.target.checked);
-                            setMoodMultiThread(e.target.checked);
-                            void moodScan.sync();
-                          }}
-                        />
-                      }
-                    />
-                  </Tooltip>
-                )}
+              {showMultiThread && (
+                <Tooltip
+                  enterTouchDelay={0}
+                  title="Analyse several tracks at once. The scan finishes sooner but uses more processor and memory, so the computer can feel slow until it ends."
+                >
+                  <FormControlLabel
+                    label="Multi-threaded scan"
+                    sx={{ mr: 2, minHeight: 44 }}
+                    control={
+                      <Checkbox
+                        checked={moodMultiThread}
+                        onChange={e => {
+                          setMoodMultiThreadState(e.target.checked);
+                          setMoodMultiThread(e.target.checked);
+                          void moodScan.sync();
+                        }}
+                      />
+                    }
+                  />
+                </Tooltip>
+              )}
               <XTSwitch
                 checked={moodEnabled}
-                className={moodEnabled ? QUIET_SWITCH : undefined}
+                className={moodEnabled && !showMultiThread ? QUIET_SWITCH : undefined}
                 onChange={e => {
                   setMoodEnabledState(e.target.checked);
                   setMoodAnalysisEnabled(e.target.checked);
@@ -1581,6 +1585,25 @@ const Settings: React.FC = () => {
             sx={{
               mr: 0.5,
             }}
+          />
+        </ListItem>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={windowIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="switch-list-label-remember-window"
+            primary="Open on the last screen"
+            secondary="Open on the screen the app was closed on, maximised if it was"
+          />
+          <XTSwitch
+            checked={rememberWindow}
+            onChange={e => {
+              setRememberWindowState(e.target.checked);
+              setRememberWindow(e.target.checked);
+            }}
+            inputProps={{ 'aria-labelledby': 'switch-list-label-remember-window' }}
+            sx={{ mr: 0.5 }}
           />
         </ListItem>
         <ListItem>
@@ -1931,7 +1954,6 @@ const Settings: React.FC = () => {
               </Button>
               <XTSwitch
                 checked={playbackHistory}
-                className={playbackHistory ? QUIET_SWITCH : undefined}
                 onChange={e => {
                   setPlaybackHistoryState(e.target.checked);
                   setPlaybackHistoryEnabled(e.target.checked);

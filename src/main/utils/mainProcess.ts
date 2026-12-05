@@ -152,6 +152,35 @@ function writeSettingsFile(settings: AppSettings) {
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
 }
 
+// Not in settings.json, which a backup carries to computers with other screens.
+const WINDOW_STATE_FILE = path.join(APP_CONF_FOLDER, 'window-state.json');
+
+/** Falls back to the primary screen, windowed, when the setting is off or that screen is gone. */
+export function lastWindowPlacement(): { workArea: Electron.Rectangle; maximized: boolean } {
+  const fallback = { workArea: screen.getPrimaryDisplay().workArea, maximized: false };
+  if (!readSettingsFile().rememberWindow) return fallback;
+  try {
+    const saved = JSON.parse(fs.readFileSync(WINDOW_STATE_FILE, 'utf8'));
+    const display = screen.getAllDisplays().find(d => d.id === saved.displayId);
+    return display ? { workArea: display.workArea, maximized: saved.maximized === true } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveWindowPlacement(win: BrowserWindow) {
+  if (win.isDestroyed() || !readSettingsFile().rememberWindow) return;
+  const state = {
+    displayId: screen.getDisplayMatching(win.getNormalBounds()).id,
+    maximized: win.isMaximized(),
+  };
+  try {
+    fs.writeFileSync(WINDOW_STATE_FILE, JSON.stringify(state));
+  } catch (err) {
+    console.warn('Failed to save window placement:', err);
+  }
+}
+
 const rmPath = (target: string) => fs.rmSync(target, { recursive: true, force: true });
 
 // Emptied in place rather than deleted: the connection stays open and valid, and
@@ -346,7 +375,13 @@ function restorePendingFavourites(): number {
 // runs after 'database' so selecting both drops the stash the wipe just made.
 const RESET_ACTIONS: Array<[Exclude<ResetTarget, 'localState'>, () => void]> = [
   ['themes', () => writeSettingsFile({ ...readSettingsFile(), theme: DEFAULT_APP_SETTINGS.theme })],
-  ['settings', () => rmPath(SETTINGS_FILE)],
+  [
+    'settings',
+    () => {
+      rmPath(SETTINGS_FILE);
+      rmPath(WINDOW_STATE_FILE);
+    },
+  ],
   [
     'database',
     () => {
@@ -618,6 +653,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   // library half built. The prompt is a system dialog because it has to outlive
   // the window the user is closing.
   mainWin.on('close', event => {
+    saveWindowPlacement(mainWin);
     // The IPC handlers below are bound to this window and cannot be registered
     // twice, so a destroyed window cannot be recreated; hide, as Cmd+W does.
     if (process.platform === 'darwin' && !quitting) {

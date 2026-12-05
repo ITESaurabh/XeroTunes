@@ -40,7 +40,7 @@ export const QUIET_SWITCH = 'quiet-switch';
  * A switch that is on fades out until its group (the switch row and its options)
  * is hovered or focused, since the options already show it is on. Opacity only, so
  * it stays clickable and in the tab order. Touch screens have no hover, so there it
- * always shows.
+ * always shows. Not for a row with a button beside the switch, where it leaves a gap.
  */
 const quietSwitchesSx = {
   [`& .${QUIET_SWITCH}`]: { opacity: 0, transition: 'opacity 200ms' },

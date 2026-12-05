@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Added Open on the last display in Settings > Display, on by default. The app opens on the screen it was closed on, fallback to main if screen is not connected.
+
+### Changed
+
+- The Import button on Playlists, Streams, Favourites and History now shows a down arrow, the reverse of Export.
+
 ## [0.69.0-beta.2]
 
 ### Added

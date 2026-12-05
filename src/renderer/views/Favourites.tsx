@@ -16,7 +16,7 @@ import { useNavigate, useLocation } from 'react-router';
 import { Icon } from '@iconify/react';
 import heartOff24Regular from '@iconify/icons-fluent/heart-off-24-regular';
 import arrowExport24Regular from '@iconify/icons-fluent/arrow-export-up-24-regular';
-import arrowImport24Regular from '@iconify/icons-fluent/arrow-import-24-regular';
+import arrowImport24Regular from '@iconify/icons-fluent/arrow-download-24-regular';
 import AppDialog from '../components/AppDialog';
 import Empty from '../components/Empty';
 import PageToolbar from '../components/PageToolbar';

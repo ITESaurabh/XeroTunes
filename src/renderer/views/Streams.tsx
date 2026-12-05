@@ -15,7 +15,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon } from '@iconify/react';
 import streamIcon from '@iconify/icons-fluent/live-24-regular';
 import addIcon from '@iconify/icons-fluent/add-24-regular';
-import arrowImportIcon from '@iconify/icons-fluent/arrow-import-24-regular';
+import arrowImportIcon from '@iconify/icons-fluent/arrow-download-24-regular';
 import playIcon from '@iconify/icons-fluent/play-24-filled';
 import PageToolbar from '../components/PageToolbar';
 import FloatingScrollbar from '../components/FloatingScrollbar';

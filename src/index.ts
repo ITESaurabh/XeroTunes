@@ -1,11 +1,15 @@
 import './config/appIdentity';
-import { app, BrowserWindow, ipcMain, screen, nativeTheme } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeTheme } from 'electron';
 import minimist from 'minimist';
 import { IDENTITY } from './config/channel';
 import { execSync, execFileSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
-import mainIpcs, { openPaths, registerSettingsIpc } from './main/utils/mainProcess';
+import mainIpcs, {
+  openPaths,
+  registerSettingsIpc,
+  lastWindowPlacement,
+} from './main/utils/mainProcess';
 import { SUPPORTED_EXTENSIONS } from './main/utils/libraryRules';
 import qualityWorkerIpcs from './main/utils/qualityWorker';
 import { installAppMenu } from './main/utils/appMenu';
@@ -411,15 +415,17 @@ function createWindow() {
     return;
   }
 
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { width, height } = primaryDisplay.workAreaSize;
-
   loadingWin.once('show', () => {
+    const { workArea, maximized } = lastWindowPlacement();
+    const width = workArea.width - 200;
+    const height = workArea.height - 100;
     mainWin = new BrowserWindow({
       minWidth: 450,
       minHeight: 400,
-      width: width - 200,
-      height: height - 100,
+      x: workArea.x + Math.round((workArea.width - width) / 2),
+      y: workArea.y + Math.round((workArea.height - height) / 2),
+      width,
+      height,
       show: false,
       backgroundColor: '#201e23',
       opacity: 1,
@@ -443,6 +449,7 @@ function createWindow() {
       });
     }
     mainWin.once('ready-to-show', () => {
+      if (maximized) mainWin!.maximize();
       mainWin!.show();
       loadingWin!.hide();
       loadingWin!.close();

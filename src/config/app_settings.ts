@@ -106,6 +106,8 @@ export interface AppSettings {
   /** Days a station's recently-played entry survives unless it is bookmarked. */
   streamHistoryDays: number;
   windowScale: number;
+  /** Reopen the main window on the screen it closed on, maximised if it was. */
+  rememberWindow: boolean;
   startInVinylMode: boolean;
   queueShowPlayed: boolean;
   showTotalTime: boolean;
@@ -195,4 +197,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   playbackHistoryDays: 0,
   streamHistoryDays: 3,
   windowScale: 1,
+  rememberWindow: true,
 };

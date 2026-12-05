@@ -12,7 +12,7 @@ import {
 import { Icon } from '@iconify/react';
 import deleteIcon from '@iconify/icons-fluent/delete-24-regular';
 import exportIcon from '@iconify/icons-fluent/arrow-export-up-24-regular';
-import importIcon from '@iconify/icons-fluent/arrow-import-24-regular';
+import importIcon from '@iconify/icons-fluent/arrow-download-24-regular';
 import { useNavigate, useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ipcRenderer } from 'electron';
