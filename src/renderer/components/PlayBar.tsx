@@ -1411,7 +1411,8 @@ export default function PlayBar() {
 
   useEffect(() => {
     const trackId = state.track?.Id;
-    if (paused || !trackId || !duration || duration <= 0) return;
+    if (paused || !trackId || !trackUri || !duration || duration <= 0) return;
+    const src = toMediaSrc(trackUri);
 
     const tick = () => {
       const audio = audioRef.current;
@@ -1432,6 +1433,10 @@ export default function PlayBar() {
           /* noop */
         }
       }
+
+      // The new src lands a render after the track changes, so on a skip the element
+      // still holds the old song, whose position would count toward the new one.
+      if (audio.getAttribute('src') !== src) return;
 
       if (!playedCountedRef.current && pos / duration >= 0.7) {
         playedCountedRef.current = true;
@@ -1456,7 +1461,7 @@ export default function PlayBar() {
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [paused, duration, state.track?.Id]);
+  }, [paused, duration, state.track?.Id, trackUri]);
 
   // ── Play/Pause overlay notify ──────────────────────────────────────────
   const prevPausedRef = useRef<boolean | null>(null);
