@@ -70,6 +70,29 @@ const config: ForgeConfig = {
         'XT Ambion surround sync listens to your speakers to line them up.',
       NSAppleEventsUsageDescription: 'The sleep timer can sign you out or shut down your Mac when it ends.',
       LSMinimumSystemVersion: OS_FLOOR.macos,
+      // Alternate: under Open With, never the default player, as on Windows.
+      // Not public.audio, which also covers AIFF and WMA; Chromium can't play them.
+      CFBundleDocumentTypes: [
+        {
+          CFBundleTypeName: 'Audio File',
+          CFBundleTypeRole: 'Viewer',
+          LSHandlerRank: 'Alternate',
+          LSItemContentTypes: [
+            'public.mp3',
+            'public.mpeg-4-audio',
+            'public.aac-audio',
+            'com.microsoft.waveform-audio',
+          ],
+        },
+        // .opus has no system type, .webm is a movie, and older macOS may lack the
+        // Xiph types. Launch Services ignores extensions in a type with LSItemContentTypes.
+        {
+          CFBundleTypeName: 'Audio File',
+          CFBundleTypeRole: 'Viewer',
+          LSHandlerRank: 'Alternate',
+          CFBundleTypeExtensions: ['flac', 'ogg', 'opus', 'webm'],
+        },
+      ],
     },
   },
   rebuildConfig: {},

@@ -10,6 +10,7 @@
 - Added the Changelog on first launch after an update, so you can see what's new.
 - Added Watch music folders to Settings > Library, which adds and removes songs as files change in your music folders.
 - Added drag and drop feature. Droppping a file simply playes it. Dropping a folder will add it as a source.
+- Added opening songs with XeroTunes from Finder on macOS, with Open With or by dropping them on the Dock icon.
 
 ### Changed
 

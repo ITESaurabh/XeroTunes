@@ -43,6 +43,16 @@ export function watchFolders(uris: string[], onChange: () => void, delayMs = 300
       watcher = fs.watch(uri, { recursive: true }, (event, name) => {
         const ext = path.extname(name ?? '').toLowerCase();
         if (SUPPORTED_EXTENSIONS.includes(ext) || (!ext && event === 'rename')) changed();
+        // macOS reports an ejected or deleted folder as an event on itself, never an error.
+        if (!ext) {
+          fs.access(uri, err => {
+            if (!err || watchers.get(uri) !== watcher) return;
+            watcher.close();
+            watchers.delete(uri);
+            offline.add(uri);
+            changed();
+          });
+        }
       });
     } catch {
       offline.add(uri);

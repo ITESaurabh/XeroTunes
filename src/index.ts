@@ -6,6 +6,7 @@ import { execSync, execFileSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import mainIpcs, { openPaths, registerSettingsIpc } from './main/utils/mainProcess';
+import { SUPPORTED_EXTENSIONS } from './main/utils/libraryRules';
 import qualityWorkerIpcs from './main/utils/qualityWorker';
 import { installAppMenu } from './main/utils/appMenu';
 import { initUpdater } from './main/modules/Updater';
@@ -228,6 +229,60 @@ app.on('second-instance', (_event, commandLine) => {
   focusExistingWindow();
 });
 
+const isAudioFile = (p: string) => SUPPORTED_EXTENSIONS.includes(path.extname(p).toLowerCase());
+
+let openedPaths: string[] = [];
+let openedTimer: ReturnType<typeof setTimeout> | undefined;
+// Both renderers send mini-player-ready once their play listeners are mounted.
+const readyRenderers = new WeakSet<Electron.WebContents>();
+
+const isReadyWin = (win: BrowserWindow | null): win is BrowserWindow =>
+  !!win && !win.isDestroyed() && readyRenderers.has(win.webContents);
+
+function deliverOpenedPaths() {
+  if (!openedPaths.length || !app.isReady()) return;
+  const paths = openedPaths;
+  const file = paths.find(isAudioFile);
+  if (isReadyWin(mainWin)) {
+    void openPaths(paths);
+    focusWindow(mainWin);
+  } else if (isReadyWin(miniWin)) {
+    if (file) miniWin.webContents.send('play-mini', file);
+    focusWindow(miniWin);
+  } else if ([mainWin, miniWin, loadingWin].some(w => w && !w.isDestroyed())) {
+    return; // Still starting; mini-player-ready delivers them.
+  } else {
+    // Like a cold start: a song opens the mini player, a folder the full one.
+    parsedArgs['file'] = file;
+    createWindow();
+    if (!file) return;
+  }
+  openedPaths = [];
+}
+
+// Finder sends one event per file and openPaths replaces the queue, so wait for the last.
+function deliverOpenedPathsSoon() {
+  clearTimeout(openedTimer);
+  openedTimer = setTimeout(deliverOpenedPaths, 100);
+}
+
+// Registered before 'ready': on a cold start macOS sends the files before it fires.
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  // Cold start: the first song goes to the mini player, the rest are dropped, as on Windows.
+  if (!app.isReady() && isAudioFile(filePath)) {
+    parsedArgs['file'] ??= filePath;
+    return;
+  }
+  openedPaths.push(filePath);
+  deliverOpenedPathsSoon();
+});
+
+ipcMain.on('mini-player-ready', event => {
+  readyRenderers.add(event.sender);
+  deliverOpenedPathsSoon();
+});
+
 // Both modes need settings IPC, and the mini player (--file launch) never calls mainIpcs.
 // Registered here, not in createWindow, so macOS 'activate' can't register it twice.
 registerSettingsIpc();
@@ -337,6 +392,10 @@ function createWindow() {
         });
         ipcMain.on('closeWindow', () => {
           miniWin!.close();
+        });
+        // Closing the mini player quits, even on macOS, where closing the last window doesn't.
+        miniWin.on('closed', () => {
+          if (!mainWin || mainWin.isDestroyed()) app.quit();
         });
         ipcMain.on('add-track', (_e, message) => {
           miniWin!.webContents.send('play-mini', message);

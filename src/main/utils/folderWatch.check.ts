@@ -53,10 +53,24 @@ test('folder watching', async () => {
     await settle();
     assert.strictEqual(calls, 4, 'a folder coming back is a change');
 
+    let expected = 4;
+    // A macOS eject: the folder vanishes with no error. Elsewhere it errors, or the move is refused.
+    if (process.platform === 'darwin') {
+      const parked = path.join(root, 'Parked');
+      fs.renameSync(away, parked);
+      await settle();
+      assert.strictEqual(calls, 5, 'a folder going away is a change');
+      fs.renameSync(parked, away);
+      watch([music, away]);
+      await settle();
+      assert.strictEqual(calls, 6, 'so is it coming back, though no error said it went');
+      expected = 6;
+    }
+
     watch([]);
     fs.writeFileSync(path.join(music, 'Song D.mp3'), 'd');
     await settle();
-    assert.strictEqual(calls, 4, 'turning watching off closes every watch');
+    assert.strictEqual(calls, expected, 'turning watching off closes every watch');
   } finally {
     watch([]);
     fs.rmSync(root, { recursive: true, force: true });
