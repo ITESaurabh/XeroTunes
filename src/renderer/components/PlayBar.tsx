@@ -151,7 +151,7 @@ import type { CastDevice, CastLoadPayload, CastStatus } from '../../main/modules
 import Marquee from './Marquee';
 import PlaybackProgress from './PlaybackProgress';
 import LyricsPanel from './LyricsPanel';
-import { resolveLyrics, type LyricsSource } from '../utils/lyricsSource';
+import { useTrackLyrics } from '../utils/useTrackLyrics';
 
 // ── Styled primitives ──────────────────────────────────────────────────────
 
@@ -653,28 +653,13 @@ export default function PlayBar() {
   // ── Lyrics ───────────────────────────────────────────────────────────────
   const isLyricsExpanded = state.isLyricsExpanded;
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [lrcContent, setLrcContent] = useState<string | null>(null);
-  const [lyricsSource, setLyricsSource] = useState<LyricsSource | null>(null);
-  const [lyricsType, setLyricsType] = useState<'synced' | 'unsynced' | null>(null);
-
-  useEffect(() => {
-    if (!songPath) {
-      setLrcContent(null);
-      setLyricsSource(null);
-      setLyricsType(null);
-      return;
-    }
-    let cancelled = false;
-    void resolveLyrics(songPath, state.track?.Id).then(found => {
-      if (cancelled) return;
-      setLrcContent(found?.content ?? null);
-      setLyricsSource(found?.source ?? null);
-      setLyricsType(found?.type ?? null);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [songPath, state.track?.Id]);
+  // Radio has no song to look up; its panel can't open, but one left open from the last song can.
+  const lyrics = useTrackLyrics(
+    songPath ?? undefined,
+    state.track?.Id,
+    isLyricsExpanded && streamIdOf(state.track?.Id) === undefined
+  );
+  const hasLyrics = !!lyrics.options?.length;
 
   const handleLyricsToggle = useCallback(() => {
     dispatch({ type: 'SET_LYRICS_EXPANDED', payload: !isLyricsExpanded });
@@ -2231,9 +2216,7 @@ export default function PlayBar() {
             audioRef={audioRef}
             trackId={state.track.Id}
             deckSwaps={deckSwaps}
-            lrcContent={lrcContent}
-            lyricsType={lyricsType}
-            lyricsSource={lyricsSource}
+            lyrics={lyrics}
           />
         </LyricsCollapse>
 
@@ -2581,8 +2564,9 @@ export default function PlayBar() {
               <FadedIconButton
                 onClick={handleLyricsToggle}
                 aria-label="lyrics"
-                disabled={!lrcContent}
-                active={!!lrcContent}
+                // Open with no lyrics too: that's where LRCLIB is offered and asked.
+                disabled={isLive}
+                active={hasLyrics}
                 title={isLyricsExpanded ? 'Close Lyrics' : 'Show Lyrics'}
               >
                 {isLyricsExpanded ? (

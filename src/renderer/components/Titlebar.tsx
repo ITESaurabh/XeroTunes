@@ -390,7 +390,7 @@ const Titlebar = memo(({ minimal = false }: TitlebarProps) => {
         {privateMode && (
           <Tooltip
             arrow
-            title="Private mode: no scrobbling, Discord Presence, Playback History or play counts. Click to turn it off."
+            title="Private mode: no scrobbling, Discord Presence, Playback History, play counts or online lyrics. Click to turn it off."
           >
             <TitlePill
               aria-label="Turn off private mode"

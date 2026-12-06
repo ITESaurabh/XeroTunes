@@ -12,6 +12,8 @@ export type PlaybackRepeatMode = 'off' | 'all' | 'one';
 /** 'auto' takes album gain while an album plays in order, track gain otherwise. */
 export type Normalization = 'off' | 'track' | 'album' | 'auto';
 export type ViewMode = 'list' | 'grid';
+/** 'ask' until the lyrics panel's first-time prompt is answered. */
+export type LrclibLookup = 'ask' | 'on' | 'off';
 export type GridSize = 'small' | 'medium' | 'large';
 
 export interface QueueState {
@@ -89,6 +91,8 @@ export interface AppSettings {
   overlayEnabled: boolean;
   discordPresenceEnabled: boolean;
   artistImageFetchingEnabled: boolean;
+  /** Looks up lyrics on LRCLIB for a song with no synced lyrics of its own. */
+  lrclibLookup: LrclibLookup;
   /** Off by default: the background scan costs CPU and a model download. */
   moodAnalysisEnabled: boolean;
   /** Let a track's lyrics shift its mood toward bright or dark. */
@@ -188,6 +192,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   queueShowPlayed: false,
   showTotalTime: false,
   artistImageFetchingEnabled: true,
+  lrclibLookup: 'ask',
   moodAnalysisEnabled: false,
   moodUseLyrics: true,
   moodMultiThread: false,

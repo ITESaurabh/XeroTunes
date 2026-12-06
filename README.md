@@ -46,7 +46,7 @@ You can easily use your local music collection or your Remote servers like (Jell
 
 ## Also included
 
-- **Private**: no account, and nothing leaves your computer unless you turn on scrobbling or Discord
+- **Private**: no account, and nothing leaves your computer unless you turn on scrobbling, Discord or online lyrics
 - **Plays** MP3, FLAC, WAV, OGG, Opus, M4A/AAC and WebM
 - **Browse** by album, artist, genre, year or folder, and search everything
 - **Playlists** and favourites, with M3U, PLS and XSPF import and export

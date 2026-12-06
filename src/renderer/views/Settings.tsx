@@ -73,6 +73,8 @@ import crossfadeIcon from '@iconify/icons-fluent/arrow-swap-24-regular';
 import desktopIcon from '@iconify/icons-fluent/desktop-24-regular';
 import alertIcon from '@iconify/icons-fluent/alert-24-regular';
 import folderSyncIcon from '@iconify/icons-fluent/folder-sync-24-regular';
+import globeIcon from '@iconify/icons-fluent/globe-24-regular';
+import deleteIcon from '@iconify/icons-fluent/delete-24-regular';
 import peekUpSmile from '../../assets/mascot/rei-peek-up-smile.png';
 import GnomeCloseIcon from 'svg-react-loader?name=GnomeCloseIcon!../../assets/icons/gnome-close.svg';
 import GnomeMinimizeIcon from 'svg-react-loader?name=GnomeMinimizeIcon!../../assets/icons/gnome-minimize.svg';
@@ -103,6 +105,8 @@ import {
   setRememberWindow,
   WINDOW_SCALE_EVENT,
   getArtistImageFetchingEnabled,
+  getLrclibLookup,
+  setLrclibLookup,
   getMoodAnalysisEnabled,
   setMoodAnalysisEnabled,
   getMoodUseLyrics,
@@ -212,6 +216,7 @@ const PAGE_ICONS: Record<SubpageId, IconifyIcon> = {
   artists: artistIcon,
   notifications: alertIcon,
   scrobbling: scrobbleIcon,
+  online: globeIcon,
   security: lockIcon,
 };
 const TOP_PAGES = (Object.keys(SETTINGS_PAGES) as SubpageId[]).filter(
@@ -816,6 +821,7 @@ const Settings: React.FC = () => {
   const [artistImageFetchEnabled, setArtistImageFetchEnabledState] = React.useState<boolean>(
     getArtistImageFetchingEnabled()
   );
+  const [lrclibOn, setLrclibOn] = React.useState<boolean>(() => getLrclibLookup() === 'on');
   const [moodEnabled, setMoodEnabledState] = React.useState<boolean>(getMoodAnalysisEnabled);
   const [moodLyrics, setMoodLyricsState] = React.useState<boolean>(getMoodUseLyrics);
   const [moodMultiThread, setMoodMultiThreadState] = React.useState<boolean>(getMoodMultiThread);
@@ -827,6 +833,7 @@ const Settings: React.FC = () => {
   const [listeningHistory, setListeningHistory] = React.useState(0);
   const [missedArtists, setMissedArtists] = React.useState<number>(0);
   const [retryingArtists, setRetryingArtists] = React.useState<boolean>(false);
+  const [lrclibCached, setLrclibCached] = React.useState<number>(0);
   const [scrobbler, setScrobbler] = React.useState<ScrobblerStatus | null>(null);
   const [scrobblerBusy, setScrobblerBusy] = React.useState<ScrobbleProvider | null>(null);
   const [scrobblerError, setScrobblerError] = React.useState<{
@@ -1031,6 +1038,12 @@ const Settings: React.FC = () => {
       dispatch({ type: 'SET_PLAYER_BAR_VISIBLE', payload: true });
     };
   }, [dispatch]);
+
+  React.useEffect(() => {
+    invokeEventToMainProcess('lrclib-cache-count')
+      .then((count: unknown) => setLrclibCached(Number(count) || 0))
+      .catch(() => undefined);
+  }, [invokeEventToMainProcess]);
 
   React.useEffect(() => {
     invokeEventToMainProcess('get-missed-artist-count')
@@ -1547,7 +1560,15 @@ const Settings: React.FC = () => {
                     variant="outlined"
                     size="small"
                     disabled={listeningHistory === 0}
-                    onClick={() => {
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: 'Clear listening history',
+                        message: 'Clear the listening history used for recommendations?',
+                        detail: 'Recommendations start over from nothing. This cannot be undone.',
+                        confirmLabel: 'Clear',
+                        destructive: true,
+                      });
+                      if (!ok) return;
                       invokeEventToMainProcess('clear-listening-history')
                         .then(() => {
                           forgetListeningHistory();
@@ -1804,61 +1825,6 @@ const Settings: React.FC = () => {
             }}
           />
         </ListItem>
-        <ListItem>
-          <ListItemIcon>
-            <Icon icon={windowPlayIcon} width={'2rem'} />
-          </ListItemIcon>
-          <ListItemText
-            id="switch-list-label-artist-images"
-            primary="Fetch artist images"
-            secondary="Automatically load artist profile images in lists"
-          />
-          <XTSwitch
-            checked={artistImageFetchEnabled}
-            onChange={e => {
-              setArtistImageFetchEnabledState(e.target.checked);
-              setArtistImageFetchingEnabled(e.target.checked);
-            }}
-            sx={{
-              mr: 0.5,
-            }}
-          />
-        </ListItem>
-        <ListItem>
-          <ListItemIcon>
-            <Icon icon={artistIcon} width={'2rem'} />
-          </ListItemIcon>
-          <ListItemText
-            primary="Retry artists with no match"
-            secondary={
-              missedArtists > 0
-                ? `${missedArtists} artist${missedArtists === 1 ? '' : 's'} came back empty and won't be looked up again on their own`
-                : 'No artists are waiting on a retry'
-            }
-          />
-          <Button
-            startIcon={
-              retryingArtists ? (
-                <CircularProgress size={16} color="inherit" />
-              ) : (
-                <Icon icon={syncIcon} height={'1.25rem'} />
-              )
-            }
-            variant="outlined"
-            size="small"
-            disabled={retryingArtists || missedArtists === 0 || !artistImageFetchEnabled}
-            onClick={() => {
-              setRetryingArtists(true);
-              invokeEventToMainProcess('retry-missed-artists')
-                .then(() => setMissedArtists(0))
-                .catch(() => undefined)
-                .finally(() => setRetryingArtists(false));
-            }}
-            sx={{ mr: 0.5, flexShrink: 0 }}
-          >
-            Retry
-          </Button>
-        </ListItem>
       </List>
     ),
     scrobbling: () => (
@@ -1879,11 +1845,20 @@ const Settings: React.FC = () => {
                 })
               )
             }
-            onDisconnect={() =>
-              runScrobblerAction(s.provider, () =>
+            onDisconnect={async () => {
+              const ok = await confirm({
+                title: 'Disconnect',
+                message: `Disconnect from ${s.label}?`,
+                detail:
+                  'Your saved sign-in is removed. Listens stop being sent until you connect again.',
+                confirmLabel: 'Disconnect',
+                destructive: true,
+              });
+              if (!ok) return;
+              void runScrobblerAction(s.provider, () =>
                 invokeEventToMainProcess('scrobbler-disconnect', { provider: s.provider })
-              )
-            }
+              );
+            }}
             onStartWebAuth={baseUrl =>
               runScrobblerAction(s.provider, async () => {
                 await invokeEventToMainProcess('scrobbler-auth-start', {
@@ -1916,6 +1891,138 @@ const Settings: React.FC = () => {
         ))}
       </List>
     ),
+    online: () => (
+      <List>
+        <Box component="li" sx={featureGroupSx}>
+          <List disablePadding>
+            <ListItem>
+              <ListItemIcon>
+                <Icon icon={lyricsIcon} width={'2rem'} />
+              </ListItemIcon>
+              <ListItemText
+                id="switch-list-label-lrclib"
+                primary="Online lyrics"
+                secondary={
+                  privateMode
+                    ? 'Paused while Private mode is on'
+                    : 'Find missing lyrics via LRCLIB. Shares song title, artist, album and length.'
+                }
+              />
+              <XTSwitch
+                checked={lrclibOn && !privateMode}
+                disabled={privateMode}
+                onChange={e => {
+                  setLrclibOn(e.target.checked);
+                  setLrclibLookup(e.target.checked ? 'on' : 'off');
+                }}
+                inputProps={{ 'aria-labelledby': 'switch-list-label-lrclib' }}
+                sx={{ mr: 0.5 }}
+              />
+            </ListItem>
+            {/* Shown with the switch off too, so lyrics kept earlier can still be cleared. */}
+            <List disablePadding sx={subOptionsSx}>
+              <ListItem>
+                <ListItemIcon>
+                  <Icon icon={deleteIcon} width={'1.5rem'} />
+                </ListItemIcon>
+                <ListItemText
+                  primary="Clear saved lyrics"
+                  secondary={
+                    lrclibCached > 0
+                      ? `Lyrics for ${lrclibCached} song${lrclibCached === 1 ? '' : 's'} saved from LRCLIB`
+                      : 'No lyrics saved from LRCLIB'
+                  }
+                />
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={lrclibCached === 0}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Clear saved lyrics',
+                      message: `Clear lyrics saved from LRCLIB for ${lrclibCached} song${lrclibCached === 1 ? '' : 's'}?`,
+                      detail:
+                        'They are looked up again the next time you open lyrics for each song.',
+                      confirmLabel: 'Clear',
+                      destructive: true,
+                    });
+                    if (!ok) return;
+                    invokeEventToMainProcess('lrclib-cache-clear')
+                      .then(() => setLrclibCached(0))
+                      .catch(() => undefined);
+                  }}
+                  sx={{ mr: 0.5, flexShrink: 0 }}
+                >
+                  Clear
+                </Button>
+              </ListItem>
+            </List>
+          </List>
+        </Box>
+        <Box component="li" sx={featureGroupSx}>
+          <List disablePadding>
+            <ListItem>
+              <ListItemIcon>
+                <Icon icon={artistIcon} width={'2rem'} />
+              </ListItemIcon>
+              <ListItemText
+                id="switch-list-label-artist-images"
+                primary="Fetch artist images"
+                secondary="Automatically load artist profile images in lists"
+              />
+              <XTSwitch
+                checked={artistImageFetchEnabled}
+                onChange={e => {
+                  setArtistImageFetchEnabledState(e.target.checked);
+                  setArtistImageFetchingEnabled(e.target.checked);
+                }}
+                inputProps={{ 'aria-labelledby': 'switch-list-label-artist-images' }}
+                sx={{ mr: 0.5 }}
+              />
+            </ListItem>
+            <Collapse in={artistImageFetchEnabled} unmountOnExit>
+              <List disablePadding sx={subOptionsSx}>
+                <ListItem>
+                  <ListItemIcon>
+                    <Icon icon={syncIcon} width={'1.5rem'} />
+                  </ListItemIcon>
+                  <ListItemText
+                    primary="Retry artists with no match"
+                    secondary={
+                      missedArtists > 0
+                        ? `${missedArtists} artist${missedArtists === 1 ? '' : 's'} came back empty and won't be looked up again on their own`
+                        : 'No artists are waiting on a retry'
+                    }
+                  />
+                  <Button
+                    startIcon={
+                      retryingArtists ? (
+                        <CircularProgress size={16} color="inherit" />
+                      ) : (
+                        <Icon icon={syncIcon} height={'1.25rem'} />
+                      )
+                    }
+                    variant="outlined"
+                    size="small"
+                    disabled={retryingArtists || missedArtists === 0}
+                    onClick={() => {
+                      setRetryingArtists(true);
+                      invokeEventToMainProcess('retry-missed-artists')
+                        .then(() => setMissedArtists(0))
+                        .catch(() => undefined)
+                        .finally(() => setRetryingArtists(false));
+                    }}
+                    sx={{ mr: 0.5, flexShrink: 0 }}
+                  >
+                    Retry
+                  </Button>
+                </ListItem>
+              </List>
+            </Collapse>
+          </List>
+        </Box>
+      </List>
+    ),
     security: () => (
       <List>
         <ListItem>
@@ -1924,7 +2031,7 @@ const Settings: React.FC = () => {
           </ListItemIcon>
           <ListItemText
             primary="Private mode"
-            secondary="Pauses scrobbling, Discord Presence, Playback History and play counts until you turn it off or close the app"
+            secondary="Pauses scrobbling, Discord Presence, Playback History, play counts and online lyrics until you turn it off or close the app"
           />
           <XTSwitch
             checked={privateMode}

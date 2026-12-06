@@ -442,7 +442,16 @@ export default function LibraryTable<T>({
   return (
     <>
       {actionsSlot ? createPortal(toolbar, actionsSlot) : null}
-      <Box ref={hostRef} sx={{ flex: 1, minHeight: 0, pr: `${SCROLLBAR_RAIL}px` }}>
+      {/* The rail sits in the page's side padding, so the table's margins match on both sides. */}
+      <Box
+        ref={hostRef}
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          pr: `${SCROLLBAR_RAIL}px`,
+          mr: `-${SCROLLBAR_RAIL}px`,
+        }}
+      >
         {scrollerFound && (
           <FloatingScrollbar targetRef={scrollerRef} hostRef={hostRef} outside />
         )}

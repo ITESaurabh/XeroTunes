@@ -4,11 +4,19 @@
 
 ### Added
 
-- Added Open on the last display in Settings > Display, on by default. The app opens on the screen it was closed on, fallback to main if screen is not connected.
+- Added Open app on the last display to Settings > Display.
+- Added online lyrics from LRCLIB to Settings > Online Lookups, off until you allow it.
+- Added a lyrics source menu to the lyrics panel and Lyric Studio.
 
 ### Changed
 
-- The Import button on Playlists, Streams, Favourites and History now shows a down arrow, the reverse of Export.
+- Changed the Import button icon to a down arrow.
+- Moved artist image settings from Notifications to Settings > Online Lookups.
+- Clearing listening history and disconnecting a scrobbler now ask for confirmation.
+
+### Fixed
+
+- Fixed uneven side margins on song tables, Albums, Artists and Folders.
 
 ## [0.69.0-beta.2]
 

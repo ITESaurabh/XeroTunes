@@ -12,6 +12,7 @@ import {
   FolderViewSettings,
   FolderViewKey,
   TitleBarStyle,
+  LrclibLookup,
   clampWindowScale,
   DEFAULT_CAST_VOLUME,
 } from '../../config/app_settings';
@@ -575,6 +576,14 @@ export function getArtistImageFetchingEnabled(): boolean {
 
 export function setArtistImageFetchingEnabled(enabled: boolean): void {
   updateSettings({ artistImageFetchingEnabled: enabled });
+}
+
+export function getLrclibLookup(): LrclibLookup {
+  return getSettings().lrclibLookup;
+}
+
+export function setLrclibLookup(value: LrclibLookup): void {
+  updateSettings({ lrclibLookup: value });
 }
 
 export function getMoodAnalysisEnabled(): boolean {

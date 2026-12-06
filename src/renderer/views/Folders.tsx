@@ -245,7 +245,15 @@ const Folders: React.FC = () => {
           <Box
             ref={gridScrollRef}
             onScroll={handleGridScroll}
-            sx={{ flex: 1, minHeight: 0, overflowY: 'auto', py: 2, pr: `${SCROLLBAR_RAIL}px` }}
+            // The rail sits in the page's side padding, so the margins match on both sides.
+            sx={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              py: 2,
+              pr: `${SCROLLBAR_RAIL}px`,
+              mr: `-${SCROLLBAR_RAIL}px`,
+            }}
           >
             <FloatingScrollbar targetRef={gridScrollRef} />
             <Box

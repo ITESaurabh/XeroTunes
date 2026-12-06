@@ -71,6 +71,7 @@ import { registerBackupIpc } from './backup';
 import { registerSourceIpc } from '../ipc/sources';
 import { registerPowerIpc } from '../ipc/power';
 import { registerHistoryIpc } from '../ipc/history';
+import { registerLyricsIpc } from '../ipc/lyrics';
 import { isPrivate } from '../modules/privateMode';
 import { schemeRoot, withoutAnyCredentials } from '../sources/registry';
 import {
@@ -1891,6 +1892,19 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   ).run();
   db.prepare('CREATE INDEX IF NOT EXISTS PlayHistoryStartedAt ON PlayHistory (StartedAt)').run();
 
+  // LRCLIB's answer per song. Lyrics NULL is a miss or an instrumental, kept so the
+  // song isn't asked about on every play. Orphans are harmless, as with Favourite.
+  db.prepare(
+    `
+  CREATE TABLE IF NOT EXISTS LrclibLyrics (
+    TrackId INTEGER PRIMARY KEY,
+    Lyrics TEXT,
+    Instrumental INTEGER NOT NULL DEFAULT 0,
+    FetchedAt BIGINT NOT NULL
+  )
+`
+  ).run();
+
   // ── Migrations for existing databases ────────────────────────────────────────
   const existingCols = (db.pragma('table_info(Track)') as { name: string }[]).map(c => c.name);
   if (!existingCols.includes('PlayedTimes')) {
@@ -3447,6 +3461,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   registerArtistIpc(mainWin, () => readSettingsFile().artistImageFetchingEnabled);
   registerMoodIpc(mainWin);
   registerPowerIpc(mainWin);
+  registerLyricsIpc(() => readSettingsFile().lrclibLookup);
   registerHistoryIpc(mainWin, () => {
     const s = readSettingsFile();
     return { enabled: s.playbackHistoryEnabled, keepDays: Number(s.playbackHistoryDays) || 0 };

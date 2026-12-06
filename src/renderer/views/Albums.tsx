@@ -27,7 +27,6 @@ export interface Album {
 
 const CARD_MIN_WIDTH = 148;
 const GAP = 14;
-const PADDING = 16;
 const TEXT_AREA_HEIGHT = 56;
 
 // AutoSizer already gives the inner content width (Box padding is excluded),
@@ -261,7 +260,15 @@ const Albums: React.FC = () => {
     >
       <PageToolbar title={`Albums (${albums.length})`} />
 
-      <Box sx={{ flex: 1, minHeight: 0, px: `${PADDING}px` }}>
+      {/* The table pages' insets, less the last column's trailing GAP on the right. */}
+      <Box
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          pl: { xs: 2, sm: 3 },
+          pr: { xs: `${16 - GAP}px`, sm: `${24 - GAP}px` },
+        }}
+      >
         <FloatingScrollbar targetRef={scrollerRef} />
         <AutoSizer onResize={handleResize}>
           {({ height, width }: { height: number; width: number }) => {

@@ -15,6 +15,7 @@ export type SettingsPageId =
   | 'artists'
   | 'notifications'
   | 'scrobbling'
+  | 'online'
   | 'security';
 
 export interface SettingsPage {
@@ -95,11 +96,6 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
       'Always show scrollbars',
     ],
   },
-  streams: {
-    title: 'Streams',
-    summary: 'How long recently played streams are kept',
-    settings: ['Keep recently played for'],
-  },
   artists: {
     title: 'Artist Name Handling',
     summary: 'Separators and exceptions for songs with several artists',
@@ -107,8 +103,8 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
   },
   notifications: {
     title: 'Notifications',
-    summary: 'Now Playing overlay, artist images',
-    settings: ['Now Playing Overlay', 'Fetch artist images', 'Retry artists with no match'],
+    summary: 'Now Playing overlay',
+    settings: ['Now Playing Overlay'],
   },
   scrobbling: {
     title: 'Scrobbling',
@@ -116,9 +112,24 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
     // A row per provider, named by its label in Scrobbler.ts.
     settings: ['Last.fm', 'Libre.fm', 'ListenBrainz', 'GNU FM Server'],
   },
+  online: {
+    title: 'Online Lookups',
+    summary: 'Lyrics from LRCLIB, artist images',
+    settings: [
+      'Online lyrics',
+      'Clear saved lyrics',
+      'Fetch artist images',
+      'Retry artists with no match',
+    ],
+  },
   security: {
     title: 'Privacy & Security',
     summary: 'Private mode, Playback History, encrypt saved sign-ins',
     settings: ['Private mode', 'Playback History', 'Keep history for', 'Encrypt saved sign-ins'],
+  },
+  streams: {
+    title: 'Streams',
+    summary: 'How long recently played streams are kept',
+    settings: ['Keep recently played for'],
   },
 };
