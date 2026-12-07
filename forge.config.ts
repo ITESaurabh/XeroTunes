@@ -19,6 +19,7 @@ import { CHANNEL, IDENTITY } from './src/config/channel';
 import { OS_FLOOR } from './src/config/osFloor';
 import { checkOsFloor } from './scripts/checkOsFloor';
 import { shipNodeModules } from './scripts/shipNodeModules';
+import { writeLicenses } from './scripts/thirdPartyLicenses';
 import { writeInstallScripts } from './scripts/linux/installScripts';
 
 const AUDIO_MIME_TYPES = [
@@ -235,16 +236,19 @@ const config: ForgeConfig = {
     }),
   ],
   hooks: {
-    // Native sharp binds to Electron's system glib and segfaults (electron/electron#46323); without
-    // it, sharp loads @img/sharp-wasm32. Deleted from node_modules so `yarn start` gets wasm too.
     async generateAssets(_config, platform) {
-      if (platform !== 'linux') return;
-      const img = path.join(__dirname, 'node_modules', '@img');
-      for (const name of await fs.readdir(img)) {
-        if (/^sharp-(libvips-)?linux/.test(name)) {
-          await fs.rm(path.join(img, name), { recursive: true, force: true });
+      // Native sharp binds to Electron's system glib and segfaults (electron/electron#46323); without
+      // it, sharp loads @img/sharp-wasm32. Deleted from node_modules so `yarn start` gets wasm too.
+      if (platform === 'linux') {
+        const img = path.join(__dirname, 'node_modules', '@img');
+        for (const name of await fs.readdir(img)) {
+          if (/^sharp-(libvips-)?linux/.test(name)) {
+            await fs.rm(path.join(img, name), { recursive: true, force: true });
+          }
         }
       }
+      // After the deletion, so the list matches what ships.
+      writeLicenses(__dirname, path.join(__dirname, 'src', 'generated', 'third-party-licenses.json'));
     },
     async packageAfterPrune(_config, buildPath, _electronVersion, platform, arch) {
       shipNodeModules(['sharp', 'onnxruntime-web'], __dirname, buildPath);

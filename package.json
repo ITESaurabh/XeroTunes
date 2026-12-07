@@ -16,7 +16,7 @@
     "release:prod": "cross-env APP_CHANNEL=stable electron-forge release",
     "lint": "eslint --max-warnings 0 src scripts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"src/**/*.check.ts\" \"src/**/test_*.js\" \"src/**/test_*.mjs\""
+    "test": "node --test \"src/**/*.check.ts\" \"scripts/**/*.check.ts\" \"src/**/test_*.js\" \"src/**/test_*.mjs\""
   },
   "keywords": [],
   "author": {

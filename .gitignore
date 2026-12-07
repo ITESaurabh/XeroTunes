@@ -87,6 +87,9 @@ typings/
 # Webpack
 .webpack/
 
+# Written by Forge's generateAssets hook
+src/generated/
+
 # Vite
 .vite/
 

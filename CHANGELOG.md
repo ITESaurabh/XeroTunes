@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Added Licenses section to Settings > About.
+
 ## [0.70.0-beta.1]
 
 ### Added

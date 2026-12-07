@@ -5,7 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 
-function findPackage(name: string, fromDir: string): string | null {
+export function findPackage(name: string, fromDir: string): string | null {
   for (let dir = fromDir; ; dir = path.dirname(dir)) {
     const candidate = path.join(dir, 'node_modules', name);
     if (fs.existsSync(path.join(candidate, 'package.json'))) return candidate;

@@ -141,6 +141,7 @@ import {
 } from '../utils/LocStoreUtil';
 import BackupDialog from '../components/BackupDialog';
 import ChangelogDialog from '../components/ChangelogDialog';
+import LicensesDialog from '../components/LicensesDialog';
 import type { BackupCounts, BackupPart } from '../../config/backupParts';
 
 // Stable, so the closed dialog doesn't see new counts on every render.
@@ -929,6 +930,7 @@ const Settings: React.FC = () => {
   const basicScanning = isScanningLibrary && scanMode === 'basic';
   const fullScanning = isScanningLibrary && scanMode === 'full';
   const [changelogOpen, setChangelogOpen] = React.useState(false);
+  const [licensesOpen, setLicensesOpen] = React.useState(false);
   const [backupBusy, setBackupBusy] = React.useState(false);
   const [backupOpen, setBackupOpen] = React.useState(false);
   const [backupDialog, setBackupDialog] = React.useState<{
@@ -2470,6 +2472,14 @@ const Settings: React.FC = () => {
                       <Button
                         size="small"
                         variant="outlined"
+                        color="inherit"
+                        onClick={() => setLicensesOpen(true)}
+                      >
+                        Licenses
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
                         color="info"
                         onClick={() =>
                           invokeEventToMainProcess('open-dir', { variant: 'appdata' }).catch(
@@ -2542,6 +2552,7 @@ const Settings: React.FC = () => {
         onClose={() => setChangelogOpen(false)}
         stableOnly={appInfo?.channel === 'stable'}
       />
+      <LicensesDialog open={licensesOpen} onClose={() => setLicensesOpen(false)} />
       <BackupDialog
         open={backupOpen}
         mode={backupDialog?.mode ?? 'backup'}
