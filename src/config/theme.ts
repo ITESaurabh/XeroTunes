@@ -369,9 +369,10 @@ export const getBaseTheme = (mode: PaletteMode, theme: AppTheme = AMETHYST) => {
           disableElevation: true,
           variant: 'outlined' as const,
         },
-        // A label never wraps: a two-line button reads as two. A tight spot needs a
-        // shorter label or more room, not a squeezed button.
-        styleOverrides: { root: { whiteSpace: 'nowrap', flexShrink: 0 } },
+        styleOverrides: {
+          root: { whiteSpace: 'nowrap', flexShrink: 0 },
+          fullWidth: { flexShrink: 1 },
+        },
       },
       // The group draws its own shadow; MuiButton's disableElevation doesn't reach it.
       MuiButtonGroup: {
