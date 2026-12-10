@@ -45,10 +45,12 @@ import {
 } from '../modules/Cast';
 import { startStreamMeta, stopStreamMeta, StreamMetadata } from '../modules/StreamMeta';
 import { initSignInProtection } from '../modules/SignInProtection';
+import { guardClose } from './closeGuard';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db: any = dbModule;
 
 type ScrobblePayload = ScrobbleTrack & { trackId?: number };
+type ArtRow = { Id: number; Uri: string; AlbumId: number | null };
 import path from 'path';
 import fs from 'fs';
 import {
@@ -72,6 +74,7 @@ import { registerSourceIpc } from '../ipc/sources';
 import { registerPowerIpc } from '../ipc/power';
 import { registerHistoryIpc } from '../ipc/history';
 import { registerLyricsIpc } from '../ipc/lyrics';
+import { registerTagLookupIpc } from '../ipc/tagLookup';
 import { isPrivate } from '../modules/privateMode';
 import { schemeRoot, withoutAnyCredentials } from '../sources/registry';
 import {
@@ -93,6 +96,7 @@ import { buildTrackIndex, matchFavourite } from './favouriteMatch';
 import { sameSongGroups } from './duplicateGroups';
 import { parsePlaylistFile, writePlaylistFile } from './playlistFormats';
 import { writeTags, TagFields } from './tagWriter';
+import type { TmWriteJob } from '../ipc/tagManager';
 import { capCover, capStoredCovers, imageSize } from './coverArt';
 import { parseFile as parseAudioFile } from 'music-metadata';
 import os from 'os';
@@ -813,22 +817,9 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     }, 6000 / 60);
   });
 
-  ipcMain.on('minimize', () => mainWin.minimize());
-  ipcMain.on('maximize', () => {
-    if (mainWin.isMaximized()) {
-      mainWin.unmaximize();
-      mainWin.center();
-    } else {
-      mainWin.maximize();
-    }
-  });
   mainWin.on('resize', () => {
     if (!mainWin.isMinimized()) {
-      const win = BrowserWindow.getFocusedWindow();
-      if (win) {
-        const isMax = win.isMaximized();
-        return sendMessageToRendererProcess(mainWin, 'expand-state', isMax);
-      }
+      return sendMessageToRendererProcess(mainWin, 'expand-state', mainWin.isMaximized());
     }
   });
   // On macOS these fire after the zoom animation, and that is the right time:
@@ -840,34 +831,8 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   mainWin.on('enter-full-screen', sendFullScreenState(true));
   mainWin.on('leave-full-screen', sendFullScreenState(false));
   ipcMain.handle('get-fullscreen-state', () => mainWin.isFullScreen());
-  ipcMain.on('closeWindow', () => {
-    mainWin.close();
-  });
-
-  /**
-   * A screen holding unsaved work (Lyric Studio) gets asked before the window
-   * goes, so closing the app cannot bypass the prompt the back button already
-   * respects. Covers the title bar's close button, the native frame's X and
-   * Alt+F4, since all three land on this one event.
-   *
-   * Only intercepts while the renderer says a guard is registered. With none,
-   * close is untouched, so a wedged renderer cannot make the window unclosable.
-   */
-  let guarded = false;
-  let closeApproved = false;
-  ipcMain.on('nav-guard-active', (_e, active: boolean) => {
-    guarded = Boolean(active);
-  });
-  mainWin.on('close', event => {
-    if (closeApproved || !guarded || mainWin.webContents.isDestroyed()) return;
-    event.preventDefault();
-    mainWin.webContents.send('confirm-close');
-  });
-  ipcMain.on('confirm-close-reply', (_e, approved: boolean) => {
-    if (!approved) return;
-    closeApproved = true;
-    mainWin.close();
-  });
+  // Asks before closing over Lyric Studio's unsaved work.
+  guardClose(mainWin);
   ipcMain.handle('get-dark-mode', () => {
     return nativeTheme.shouldUseDarkColors;
   });
@@ -1237,6 +1202,91 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     return { canceled: false, filePath: result.filePaths[0] };
   });
 
+  const albumJpg = (id: number) => path.join(ALBUM_ART_DIR, `${id}.jpg`);
+  const trackJpg = (id: number) => path.join(ALBUM_ART_DIR, `track-${id}.jpg`);
+
+  /** The cache as a write found it: taken before the re-index changes it. `rows` is every track in the edit. */
+  function artCacheBefore(rows: ArtRow[]) {
+    const ids = rows.map(r => r.Id);
+    const albumIds = [
+      ...new Set(rows.map(r => r.AlbumId).filter((id): id is number => id != null)),
+    ];
+    // An album counts as shared the moment one of its tracks is outside this
+    // edit; nothing below may touch its cache, since every track on the album
+    // reads that one file.
+    const idList = ids.map(() => '?').join(', ');
+    const shared = new Set(
+      albumIds.filter(
+        id =>
+          (
+            db
+              .prepare(
+                `SELECT COUNT(*) AS n FROM Track WHERE AlbumId = ? AND Id NOT IN (${idList})`
+              )
+              .get(id, ...ids) as { n: number }
+          ).n > 0
+      )
+    );
+    // The re-index invents <albumId>.jpg when it finds a picture and no cache
+    // yet, which would hand a shared album a cover it never had.
+    const cachedBefore = new Map(albumIds.map(id => [id, fs.existsSync(albumJpg(id))]));
+    return { rows, albumIds, shared, cachedBefore };
+  }
+
+  /** Runs after the re-index, so it has the last word on what the edited tracks point at. */
+  async function artCacheAfter(
+    { rows, albumIds, shared, cachedBefore }: ReturnType<typeof artCacheBefore>,
+    writtenRows: ArtRow[],
+    artPath: string | null
+  ) {
+    const setAlbumArt = db.prepare('UPDATE Track SET AlbumArt = ? WHERE AlbumId = ?');
+    const setTrackArt = db.prepare('UPDATE Track SET AlbumArt = ? WHERE Id = ?');
+
+    for (const albumId of albumIds) {
+      try {
+        if (shared.has(albumId)) {
+          // Put the shared cache back exactly as it was found.
+          if (!cachedBefore.get(albumId)) fs.rmSync(albumJpg(albumId), { force: true });
+          continue;
+        }
+        // The whole album is in this edit, so every one of its tracks ends up on
+        // <albumId>.jpg. Any per-track cover left from an earlier partial edit is
+        // stale, and the scanner would go on preferring it.
+        for (const row of rows) {
+          if (row.AlbumId === albumId) fs.rmSync(trackJpg(row.Id), { force: true });
+        }
+        if (artPath === null) {
+          fs.rmSync(albumJpg(albumId), { force: true });
+          setAlbumArt.run('', albumId);
+        } else {
+          // The tags keep the picked image as is; only the cached copy is capped.
+          fs.writeFileSync(albumJpg(albumId), await capCover(fs.readFileSync(artPath)));
+          setAlbumArt.run(albumJpg(albumId), albumId);
+        }
+      } catch {
+        /* art will just stay stale */
+      }
+    }
+
+    // Tracks on a shared album (and tracks on no album at all) get their own
+    // cover file, so the edit shows up on exactly the files it was aimed at.
+    for (const row of writtenRows) {
+      if (row.AlbumId != null && !shared.has(row.AlbumId)) continue;
+      const trackArt = trackJpg(row.Id);
+      try {
+        if (artPath === null) {
+          fs.rmSync(trackArt, { force: true });
+          setTrackArt.run('', row.Id);
+        } else {
+          fs.writeFileSync(trackArt, await capCover(fs.readFileSync(artPath)));
+          setTrackArt.run(trackArt, row.Id);
+        }
+      } catch {
+        /* art will just stay stale */
+      }
+    }
+  }
+
   // One handler for both editor modes: an album edit is the same write repeated
   // over every track id, with only the album-level fields set.
   //
@@ -1252,7 +1302,14 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         trackIds,
         fields,
         artOnlyTrackIds = [],
-      }: { trackIds: number[]; fields: TagFields; artOnlyTrackIds?: number[] }
+        perTrackFields = {},
+      }: {
+        trackIds: number[];
+        fields: TagFields;
+        artOnlyTrackIds?: number[];
+        /** Laid over `fields` for one track: a MusicBrainz match gives each its own title and number. */
+        perTrackFields?: Record<number, TagFields>;
+      }
     ) => {
       const editIds = Array.isArray(trackIds) ? trackIds : [];
       const artIds = Array.isArray(artOnlyTrackIds) ? artOnlyTrackIds : [];
@@ -1277,7 +1334,10 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
           continue;
         }
         try {
-          writeTags(row.Uri, editSet.has(row.Id) ? fields : artOnlyFields);
+          writeTags(
+            row.Uri,
+            editSet.has(row.Id) ? { ...fields, ...perTrackFields[row.Id] } : artOnlyFields
+          );
           written.push(row.Uri);
           writtenRows.push(row);
         } catch (err) {
@@ -1285,87 +1345,13 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         }
       }
 
-      const albumJpg = (id: number) => path.join(ALBUM_ART_DIR, `${id}.jpg`);
-      const trackJpg = (id: number) => path.join(ALBUM_ART_DIR, `track-${id}.jpg`);
-      const albumIds = [
-        ...new Set(rows.map(r => r.AlbumId).filter((id): id is number => id != null)),
-      ];
-      // An album counts as shared the moment one of its tracks is outside this
-      // edit; nothing below may touch its cache, since every track on the album
-      // reads that one file.
-      const idList = allIds.map(() => '?').join(', ');
-      const shared = new Set(
-        albumIds.filter(
-          id =>
-            (
-              db
-                .prepare(
-                  `SELECT COUNT(*) AS n FROM Track WHERE AlbumId = ? AND Id NOT IN (${idList})`
-                )
-                .get(id, ...allIds) as { n: number }
-            ).n > 0
-        )
-      );
-      // The re-index invents <albumId>.jpg when it finds a picture and no cache
-      // yet, which would hand a shared album a cover it never had.
-      const cachedBefore = new Map(albumIds.map(id => [id, fs.existsSync(albumJpg(id))]));
-
+      const before = artCacheBefore(rows);
       // A busy scanner refuses the re-index, leaving the DB out of step with the
       // files just written; the caller has to know.
       const scan = written.length
         ? ((await spawnScanWorker('files', written)) as { success?: boolean })
         : null;
-
-      // Art bookkeeping runs after the re-index, so it has the last word on what
-      // the edited tracks point at.
-      if (fields.artPath !== undefined) {
-        const setAlbumArt = db.prepare('UPDATE Track SET AlbumArt = ? WHERE AlbumId = ?');
-        const setTrackArt = db.prepare('UPDATE Track SET AlbumArt = ? WHERE Id = ?');
-
-        for (const albumId of albumIds) {
-          try {
-            if (shared.has(albumId)) {
-              // Put the shared cache back exactly as it was found.
-              if (!cachedBefore.get(albumId)) fs.rmSync(albumJpg(albumId), { force: true });
-              continue;
-            }
-            // The whole album is in this edit, so every one of its tracks ends up on
-            // <albumId>.jpg. Any per-track cover left from an earlier partial edit is
-            // stale, and the scanner would go on preferring it.
-            for (const row of rows) {
-              if (row.AlbumId === albumId) fs.rmSync(trackJpg(row.Id), { force: true });
-            }
-            if (fields.artPath === null) {
-              fs.rmSync(albumJpg(albumId), { force: true });
-              setAlbumArt.run('', albumId);
-            } else {
-              // The tags keep the picked image as is; only the cached copy is capped.
-              fs.writeFileSync(albumJpg(albumId), await capCover(fs.readFileSync(fields.artPath)));
-              setAlbumArt.run(albumJpg(albumId), albumId);
-            }
-          } catch {
-            /* art will just stay stale */
-          }
-        }
-
-        // Tracks on a shared album (and tracks on no album at all) get their own
-        // cover file, so the edit shows up on exactly the files it was aimed at.
-        for (const row of writtenRows) {
-          if (row.AlbumId != null && !shared.has(row.AlbumId)) continue;
-          const trackArt = trackJpg(row.Id);
-          try {
-            if (fields.artPath === null) {
-              fs.rmSync(trackArt, { force: true });
-              setTrackArt.run('', row.Id);
-            } else {
-              fs.writeFileSync(trackArt, await capCover(fs.readFileSync(fields.artPath)));
-              setTrackArt.run(trackArt, row.Id);
-            }
-          } catch {
-            /* art will just stay stale */
-          }
-        }
-      }
+      if (fields.artPath !== undefined) await artCacheAfter(before, writtenRows, fields.artPath);
       return {
         success: failed.length === 0,
         written: written.length,
@@ -1374,6 +1360,65 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       };
     }
   );
+
+  // Tag Manager writes one file at a time, so it can report progress and stop
+  // between files without leaving one half written.
+  let stopTagManagerWrite = false;
+  ipcMain.on('tag-manager-write-stop', () => {
+    stopTagManagerWrite = true;
+  });
+  ipcMain.handle('tag-manager-write', async (e, payload: { jobs?: TmWriteJob[] }) => {
+    stopTagManagerWrite = false;
+    const jobs = Array.isArray(payload?.jobs) ? payload.jobs : [];
+    const send = (progress: object) => {
+      if (!e.sender.isDestroyed()) e.sender.send('tag-manager-write-progress', progress);
+    };
+    const written: TmWriteJob[] = [];
+    const failed: { key: number; error: string }[] = [];
+    for (const job of jobs) {
+      if (stopTagManagerWrite) break;
+      send({ stage: 'tags', done: written.length + failed.length, key: job.key });
+      // writeTags blocks, so this turn of the loop is when a stop request gets in.
+      await new Promise(resolve => setImmediate(resolve));
+      try {
+        if (!isTaggable(job.path)) throw new Error('This file format cannot be tagged');
+        writeTags(job.path, job.fields);
+        written.push(job);
+      } catch (err) {
+        failed.push({ key: job.key, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    send({ stage: 'tags', done: written.length + failed.length, key: null });
+    const library = written.filter(j => j.trackId != null);
+    let reindexed = true;
+    if (library.length) {
+      send({ stage: 'library' });
+      // Files from different releases get different covers, so the art cache is
+      // settled once per cover rather than once per call.
+      const rowOf = db.prepare('SELECT Id, Uri, AlbumId FROM Track WHERE Id = ?');
+      const byArt = new Map<string | null, ArtRow[]>();
+      for (const job of library) {
+        if (job.fields.artPath === undefined) continue;
+        const row = rowOf.get(job.trackId) as ArtRow | undefined;
+        if (row) byArt.set(job.fields.artPath, [...(byArt.get(job.fields.artPath) ?? []), row]);
+      }
+      const befores = [...byArt].map(([art, rows]) => ({ art, before: artCacheBefore(rows) }));
+      // One re-index for the lot: only one scan worker runs, and a second call would skip it.
+      const scan = (await spawnScanWorker(
+        'files',
+        library.map(j => j.path)
+      ).catch(() => null)) as { success?: boolean } | null;
+      reindexed = !!scan && scan.success !== false;
+      for (const { art, before } of befores) await artCacheAfter(before, before.rows, art);
+      sendMessageToRendererProcess(mainWin, 'library-updated', {});
+    }
+    return {
+      written: written.map(j => j.key),
+      failed,
+      stopped: written.length + failed.length < jobs.length,
+      reindexed,
+    };
+  });
 
   // Identical copies share an audio hash, so dropping one loses nothing. Same-song
   // copies differ in audio, so which to keep is the user's call.
@@ -3462,6 +3507,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   registerMoodIpc(mainWin);
   registerPowerIpc(mainWin);
   registerLyricsIpc(() => readSettingsFile().lrclibLookup);
+  registerTagLookupIpc(() => readSettingsFile());
   registerHistoryIpc(mainWin, () => {
     const s = readSettingsFile();
     return { enabled: s.playbackHistoryEnabled, keepDays: Number(s.playbackHistoryDays) || 0 };

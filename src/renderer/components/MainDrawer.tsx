@@ -52,13 +52,17 @@ import qualityIcon from '@iconify/icons-fluent/pulse-24-regular';
 import qualityActiveIcon from '@iconify/icons-fluent/pulse-24-filled';
 import settingsIcon from '@iconify/icons-fluent/settings-24-regular';
 import settingsActiveIcon from '@iconify/icons-fluent/settings-24-filled';
+import tagIcon from '@iconify/icons-fluent/tag-24-regular';
+import { ipcRenderer } from 'electron';
 import { store, LibraryStats } from '../utils/store';
 import { Theme } from '@mui/material/styles';
 import { AnimatePresence, motion } from 'motion/react';
 
 interface MenuItem {
   title: string;
-  href: string;
+  /** Without one, the item opens a window through onOpen and is never selected. */
+  href?: string;
+  onOpen?: () => void;
   icon: IconifyIcon | string;
   iconActive: IconifyIcon | string;
   divider?: boolean;
@@ -191,6 +195,12 @@ const menuItems: MenuItem[] = [
     href: '/main_window/quality',
     icon: qualityIcon,
     iconActive: qualityActiveIcon,
+  },
+  {
+    title: 'Tag Manager',
+    onOpen: () => ipcRenderer.send('open-tag-manager'),
+    icon: tagIcon,
+    iconActive: tagIcon,
   },
 ];
 
@@ -371,10 +381,11 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
 }
 
 function CustomLink({ item, stat, showStat, menuExpanded, disabled, ...props }: CustomLinkProps) {
-  const resolved = useResolvedPath(item.href);
+  const resolved = useResolvedPath(item.href ?? '');
   const isPhone = useMediaQuery(({ breakpoints }: Theme) => breakpoints.down('md'));
   const { dispatch } = useContext(store);
-  const match = useMatch({ path: resolved.pathname, end: item.href === '/main_window' });
+  const routeMatch = useMatch({ path: resolved.pathname, end: item.href === '/main_window' });
+  const match = item.href ? routeMatch : null;
 
   return (
     <>
@@ -387,7 +398,7 @@ function CustomLink({ item, stat, showStat, menuExpanded, disabled, ...props }: 
         disableTouchListener={menuExpanded}
       >
         <ListItemButton
-          component={Link}
+          {...(item.href ? { component: Link, to: item.href } : {})}
           className="no-drag"
           sx={{
             borderRadius: theme => theme.shape.borderRadius,
@@ -401,11 +412,11 @@ function CustomLink({ item, stat, showStat, menuExpanded, disabled, ...props }: 
           }}
           selected={!!match}
           disabled={disabled}
-          onClick={
-            isPhone ? () => dispatch({ type: 'SET_MENU_EXPANDED', payload: false }) : undefined
-          }
-          to={item.href}
-          {...(props as object)}
+          onClick={() => {
+            item.onOpen?.();
+            if (isPhone) dispatch({ type: 'SET_MENU_EXPANDED', payload: false });
+          }}
+          {...props}
         >
           <ListItemIcon sx={{ mr: -1, color: match ? 'primary.main' : 'text.primary' }}>
             <Icon icon={match ? item.iconActive : item.icon} height={'1.5rem'} />

@@ -202,6 +202,11 @@ const config: ForgeConfig = {
             },
           },
           {
+            html: './src/tag_manager.html',
+            js: './src/tag_manager_renderer.ts',
+            name: 'tag_manager',
+          },
+          {
             html: './src/overlay.html',
             js: './src/overlay_renderer.ts',
             name: 'overlay',

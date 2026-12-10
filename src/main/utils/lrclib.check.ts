@@ -1,13 +1,8 @@
 /** Self-check: run with `node src/main/utils/lrclib.check.ts`. */
 import assert from 'node:assert';
 import { test } from 'node:test';
-import {
-  artistFromRawTag,
-  createRequestQueue,
-  lrclibGetUrl,
-  readLrclibRecord,
-  retryAfterMs,
-} from './lrclib.ts';
+import { artistFromRawTag, lrclibGetUrl, readLrclibRecord } from './lrclib.ts';
+import { createRequestQueue, retryAfterMs } from './onlineRequests.ts';
 
 const params = (url: string) => Object.fromEntries(new URL(url).searchParams);
 

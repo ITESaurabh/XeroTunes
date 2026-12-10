@@ -124,6 +124,8 @@ jobs:
           LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
           LIBREFM_API_KEY: ${{ secrets.LIBREFM_API_KEY }}
           LIBREFM_API_SECRET: ${{ secrets.LIBREFM_API_SECRET }}
+          LRCLIB_APP_ID: ${{ secrets.LRCLIB_APP_ID }}
+          ACOUSTID_APP_KEY: ${{ secrets.ACOUSTID_APP_KEY }}
 
       # The OS floor is enforced by forge.config.ts's postPackage hook; see the Publish log.
 

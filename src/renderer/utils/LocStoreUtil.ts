@@ -586,6 +586,33 @@ export function setLrclibLookup(value: LrclibLookup): void {
   updateSettings({ lrclibLookup: value });
 }
 
+export function getMusicBrainzLookup(): boolean {
+  return getSettings().musicBrainzLookup;
+}
+
+export function setMusicBrainzLookup(enabled: boolean): void {
+  updateSettings({ musicBrainzLookup: enabled });
+}
+
+export function getCoverArtLookup(): boolean {
+  return getSettings().coverArtLookup;
+}
+
+export function setCoverArtLookup(enabled: boolean): void {
+  updateSettings({ coverArtLookup: enabled });
+}
+
+export function getTagManagerWrites(): { moreTags: boolean; musicBrainzIds: boolean } {
+  const s = getSettings();
+  return { moreTags: s.tagManagerMoreTags, musicBrainzIds: s.tagManagerMusicBrainzIds };
+}
+
+export function setTagManagerWrites(
+  update: Partial<Pick<AppSettings, 'tagManagerMoreTags' | 'tagManagerMusicBrainzIds'>>
+): void {
+  updateSettings(update);
+}
+
 export function getMoodAnalysisEnabled(): boolean {
   return getSettings().moodAnalysisEnabled;
 }

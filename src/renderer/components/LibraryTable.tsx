@@ -165,8 +165,8 @@ export interface LibraryTableProps<T> {
   onNavigate?: (_path: string) => void;
 }
 
-/** Hoisted: a fresh sx object per render is pure churn for the grid. */
-const GRID_SX: SxProps<Theme> = {
+/** Hoisted: a fresh sx object per render is pure churn for the grid. Tag Manager's review uses it too. */
+export const GRID_SX: SxProps<Theme> = {
   border: 0,
   fontSize: '0.875rem',
   // The grid draws its own 1px row rules; the library lists band with

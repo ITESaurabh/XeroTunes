@@ -125,6 +125,7 @@ const AppDialog: React.FC<AppDialogProps> = ({
             display: 'grid',
             gridAutoFlow: 'column',
             gridAutoColumns: '1fr',
+            alignItems: 'center',
             gap: 1,
             backgroundColor: (theme: Theme) => theme.palette.surfaces.listHeader,
             '& .MuiButton-root': { width: '100%' },

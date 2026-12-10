@@ -7,6 +7,23 @@ export interface TagFields {
   genres?: string[];
   disc?: number | null;
   track?: number | null;
+  trackCount?: number | null;
+  discCount?: number | null;
+  composers?: string[];
+  conductor?: string;
+  publisher?: string;
+  isrc?: string;
+  albumArtistsSort?: string[];
+  /** The recording's MBID, as Picard writes it. */
+  musicBrainzTrackId?: string;
+  musicBrainzReleaseId?: string;
+  musicBrainzReleaseGroupId?: string;
+  /** Several artists' MBIDs joined with "/". */
+  musicBrainzArtistId?: string;
+  musicBrainzReleaseArtistId?: string;
+  musicBrainzReleaseType?: string;
+  musicBrainzReleaseStatus?: string;
+  musicBrainzReleaseCountry?: string;
   comment?: string;
   encodedBy?: string;
   lyrics?: string | null;

@@ -1,5 +1,6 @@
 import { hasSealedTokens, resealStoredTokens } from '../sources/sync';
 import { hasSealedScrobblerCredential, resealScrobblerCredentials } from './Scrobbler';
+import { hasSealedAcoustidKey, resealAcoustidKey } from '../ipc/tagLookup';
 import {
   adoptProtectionSetting,
   keyringAvailable,
@@ -20,7 +21,8 @@ export interface SignInProtectionResult extends SignInProtectionStatus {
   error?: string;
 }
 
-const resealAll = (): number => resealStoredTokens() + resealScrobblerCredentials();
+const resealAll = (): number =>
+  resealStoredTokens() + resealScrobblerCredentials() + resealAcoustidKey();
 
 export const getSignInProtection = (): SignInProtectionStatus => ({
   enabled: protectionEnabled(),
@@ -30,7 +32,7 @@ export const getSignInProtection = (): SignInProtectionStatus => ({
 export function initSignInProtection(): void {
   try {
     const mustOpen = adoptProtectionSetting(
-      () => hasSealedTokens() || hasSealedScrobblerCredential()
+      () => hasSealedTokens() || hasSealedScrobblerCredential() || hasSealedAcoustidKey()
     );
     // With protection on, this reads the key only if a plain value is left to seal.
     if (protectionEnabled() || mustOpen) resealAll();

@@ -2,7 +2,14 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { alpha, styled, useTheme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import Slider from '@mui/material/Slider';
+import VolumeSlider from './VolumeSlider';
+import {
+  ControlButton,
+  TransportIcon,
+  TransportRow,
+  VolumeIcon,
+  VolumeLabel,
+} from './PlayerControls';
 import IconButton from '@mui/material/IconButton';
 import ButtonBase from '@mui/material/ButtonBase';
 import Stack from '@mui/material/Stack';
@@ -22,7 +29,6 @@ import {
 import Grid from '@mui/material/Unstable_Grid2/Grid2';
 import type { Grid2TypeMap } from '@mui/material/Unstable_Grid2';
 import type { OverridableComponent } from '@mui/material/OverridableComponent';
-import type { IconButtonTypeMap } from '@mui/material/IconButton';
 import { store, RepeatMode, nextQueueIndex } from '../utils/store';
 import { toMediaSrc } from '../utils/misc';
 import { useSurround } from '../utils/useSurround';
@@ -93,15 +99,9 @@ import {
   useSmartShuffleChosen,
   useSmartShuffleEnabled,
 } from '../utils/smartShuffle';
-import pause32Filled from '@iconify/icons-fluent/pause-32-filled';
-import play32Filled from '@iconify/icons-fluent/play-32-filled';
-import fastForward32Filled from '@iconify/icons-fluent/fast-forward-28-filled';
 import repeatOne24Filled from '@iconify/icons-fluent/arrow-repeat-1-24-filled';
 import repeatAll24Filled from '@iconify/icons-fluent/arrow-repeat-all-24-filled';
 import repeatOff24Filled from '@iconify/icons-fluent/arrow-repeat-all-off-24-filled';
-import speaker132Regular from '@iconify/icons-fluent/speaker-1-32-regular';
-import speaker232Regular from '@iconify/icons-fluent/speaker-2-32-regular';
-import speakerMute32Filled from '@iconify/icons-fluent/speaker-mute-32-filled';
 import info24Regular from '@iconify/icons-fluent/info-24-regular';
 import edit24Regular from '@iconify/icons-fluent/edit-24-regular';
 import copy24Regular from '@iconify/icons-fluent/copy-24-regular';
@@ -290,20 +290,6 @@ const ProgressColumn = styled(Box, {
   marginTop: isPhone ? 0 : theme.spacing(1),
 }));
 
-const TransportRow = styled(Box)({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: '0.625rem',
-});
-
-// styled() drops the `component` prop from the types; these render as motion.div.
-const ControlButton = styled(IconButton)(({ theme }) => ({
-  backgroundColor: theme.palette.surfaces.control,
-})) as OverridableComponent<IconButtonTypeMap>;
-
-const TransportIconStyle: React.CSSProperties = { margin: '0.2rem' };
-const PlayPauseIconStyle: React.CSSProperties = { margin: '0.3rem' };
 const AudioElementStyle: React.CSSProperties = { display: 'none' };
 // Under the ~15 s idle timeout after which Chromium can suspend a paused player.
 const GAPLESS_PRELOAD_S = 10;
@@ -332,30 +318,6 @@ const VolumeStack = styled(Stack, {
   paddingRight: theme.spacing(1),
   width: '60%',
   marginInline: 'auto',
-}));
-
-const VolumeSlider = styled(Slider)(({ theme }) => ({
-  color: theme.palette.primary.main,
-  height: 4,
-  transition: 'color 0.2s ease-in-out',
-  '& .MuiSlider-track': { border: 'none' },
-  '& .MuiSlider-rail': { opacity: 0.28 },
-  '& .MuiSlider-thumb': {
-    width: 14,
-    height: 14,
-    backgroundColor: theme.palette.text.primary,
-    transition: '0.3s cubic-bezier(.47,1.64,.41,.8)',
-    '&:before': { boxShadow: '0 2px 12px 0 rgba(0,0,0,0.4)' },
-    '&:hover, &.Mui-focusVisible': {
-      boxShadow: `0px 0px 0px 8px ${alpha(theme.palette.text.primary, 0.16)}`,
-    },
-    '&.Mui-active': { width: 16, height: 16 },
-  },
-}));
-
-const VolumeLabel = styled(Typography)(({ theme }) => ({
-  fontSize: '0.75rem',
-  marginLeft: theme.spacing(2),
 }));
 
 const SideButtonsColumn = styled(Grid)(({ theme }) => ({
@@ -1737,14 +1699,18 @@ export default function PlayBar() {
 
   useEffect(() => {
     const onToggle = () => setPaused(prev => !prev);
+    // Sent when Tag Manager's preview starts playing.
+    const onPause = () => setPaused(true);
     const onNext = () => dispatch({ type: 'NEXT_TRACK' });
     const onPrev = () => dispatch({ type: 'PREV_TRACK' });
 
     ipcRenderer.on('thumbar-toggle', onToggle);
+    ipcRenderer.on('player-pause', onPause);
     ipcRenderer.on('thumbar-next', onNext);
     ipcRenderer.on('thumbar-prev', onPrev);
     return () => {
       ipcRenderer.removeListener('thumbar-toggle', onToggle);
+      ipcRenderer.removeListener('player-pause', onPause);
       ipcRenderer.removeListener('thumbar-next', onNext);
       ipcRenderer.removeListener('thumbar-prev', onPrev);
     };
@@ -2349,13 +2315,7 @@ export default function PlayBar() {
                 aria-label="previous song"
                 {...prevButtonEvents}
               >
-                <Icon
-                  icon={fastForward32Filled}
-                  width={25}
-                  style={TransportIconStyle}
-                  flip="horizontal"
-                  color={mainIconColor}
-                />
+                <TransportIcon kind="prev" color={mainIconColor} />
               </ControlButton>
               <ControlButton
                 component={motion.div}
@@ -2363,21 +2323,7 @@ export default function PlayBar() {
                 aria-label={paused ? 'play' : 'pause'}
                 onClick={togglePlay}
               >
-                {paused ? (
-                  <Icon
-                    icon={play32Filled}
-                    width={35}
-                    style={PlayPauseIconStyle}
-                    color={mainIconColor}
-                  />
-                ) : (
-                  <Icon
-                    icon={pause32Filled}
-                    style={PlayPauseIconStyle}
-                    width={35}
-                    color={mainIconColor}
-                  />
-                )}
+                <TransportIcon kind={paused ? 'play' : 'pause'} color={mainIconColor} />
               </ControlButton>
               <ControlButton
                 component={motion.div}
@@ -2385,12 +2331,7 @@ export default function PlayBar() {
                 aria-label="next song"
                 {...nextButtonEvents}
               >
-                <Icon
-                  icon={fastForward32Filled}
-                  style={TransportIconStyle}
-                  width={25}
-                  color={mainIconColor}
-                />
+                <TransportIcon kind="next" color={mainIconColor} />
               </ControlButton>
             </TransportRow>
             <VolumeStack spacing={2} direction="row" alignItems="center" isPhone={isPhone}>
@@ -2399,13 +2340,7 @@ export default function PlayBar() {
                 onClick={handleMuteClick}
                 aria-label={volume === 0 || muteVolume ? 'unmute' : 'mute'}
               >
-                {volume === 0 || muteVolume ? (
-                  <Icon icon={speakerMute32Filled} width={20} />
-                ) : volume < 40 ? (
-                  <Icon icon={speaker132Regular} width={20} />
-                ) : (
-                  <Icon icon={speaker232Regular} width={20} />
-                )}
+                <VolumeIcon level={volume} muted={muteVolume} />
               </IconButton>
               <VolumeSlider
                 onWheel={handleVolumeWheel}

@@ -151,9 +151,13 @@ const circleSx = (bgColor: string, hoverFilter: string, size = 12) => ({
 interface TitlebarProps {
   /** Onboarding chrome: window controls only, no nav menu or back button. */
   minimal?: boolean;
+  /** A second window's name, shown in place of the app name and edition. */
+  title?: string;
+  /** No fill of its own, so the window's page shows through and the two read as one. */
+  transparent?: boolean;
 }
 
-const Titlebar = memo(({ minimal = false }: TitlebarProps) => {
+const Titlebar = memo(({ minimal = false, title, transparent = false }: TitlebarProps) => {
   const currOs = os.type();
   const isPhone = useMediaQuery(({ breakpoints }: Theme) => breakpoints.down('md'));
   const theme = useTheme();
@@ -255,7 +259,7 @@ const Titlebar = memo(({ minimal = false }: TitlebarProps) => {
       <Box
         className={`${hasRightControls ? 'title-bar title-bar_windows' : 'title-bar title-bar_unix'} ${inVinyl ? 'title-bar_leaving' : 'title-bar_arriving'}`}
         sx={{
-          bgcolor: 'background.default',
+          bgcolor: transparent ? 'transparent' : 'background.default',
           height: '32px',
           pl: effectiveStyle === 'mac' && !chromeless ? 8.5 : 0,
           ...(chromeless && { WebkitAppRegion: 'no-drag' }),
@@ -329,20 +333,22 @@ const Titlebar = memo(({ minimal = false }: TitlebarProps) => {
               lineHeight: 'normal',
             }}
           >
-            {APP_NAME}
+            {title ?? APP_NAME}
           </Typography>
-          <Typography
-            sx={{
-              color: 'text.secondary',
-              fontFamily: 'Roboto',
-              fontSize: '12px',
-              fontStyle: 'normal',
-              fontWeight: '400',
-              lineHeight: '16px',
-            }}
-          >
-            {APP_EDITION}
-          </Typography>
+          {!title && (
+            <Typography
+              sx={{
+                color: 'text.secondary',
+                fontFamily: 'Roboto',
+                fontSize: '12px',
+                fontStyle: 'normal',
+                fontWeight: '400',
+                lineHeight: '16px',
+              }}
+            >
+              {APP_EDITION}
+            </Typography>
+          )}
         </Stack>
 
         <Box flexGrow={1} />

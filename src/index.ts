@@ -1,5 +1,5 @@
 import './config/appIdentity';
-import { app, BrowserWindow, ipcMain, nativeTheme } from 'electron';
+import { app, BrowserWindow, ipcMain, type IpcMainEvent, nativeTheme } from 'electron';
 import minimist from 'minimist';
 import { IDENTITY } from './config/channel';
 import { execSync, execFileSync } from 'child_process';
@@ -12,6 +12,7 @@ import mainIpcs, {
 } from './main/utils/mainProcess';
 import { SUPPORTED_EXTENSIONS } from './main/utils/libraryRules';
 import qualityWorkerIpcs from './main/utils/qualityWorker';
+import { registerTagManagerIpc } from './main/ipc/tagManager';
 import { installAppMenu } from './main/utils/appMenu';
 import { initUpdater } from './main/modules/Updater';
 import { OS_WINDOWS } from './config/constants';
@@ -23,6 +24,7 @@ declare const MAIN_WINDOW_WEBPACK_ENTRY: string;
 declare const MINI_PLAYER_WEBPACK_ENTRY: string;
 declare const OVERLAY_WEBPACK_ENTRY: string;
 declare const QUALITY_WORKER_WEBPACK_ENTRY: string;
+declare const TAG_MANAGER_WEBPACK_ENTRY: string;
 
 const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.aac', '.flac', '.webm', '.m4a'];
 
@@ -291,6 +293,21 @@ ipcMain.on('mini-player-ready', event => {
 // Registered here, not in createWindow, so macOS 'activate' can't register it twice.
 registerSettingsIpc();
 
+// Every window's title bar sends these, so each acts on the window that sent it.
+const senderWin = (e: IpcMainEvent) => BrowserWindow.fromWebContents(e.sender);
+ipcMain.on('minimize', e => senderWin(e)?.minimize());
+ipcMain.on('maximize', e => {
+  const win = senderWin(e);
+  if (!win) return;
+  if (win.isMaximized()) {
+    win.unmaximize();
+    win.center();
+  } else {
+    win.maximize();
+  }
+});
+ipcMain.on('closeWindow', e => senderWin(e)?.close());
+
 function samePage(a: string, b: string): boolean {
   try {
     const x = new URL(a);
@@ -385,18 +402,6 @@ function createWindow() {
             event.preventDefault();
           }
         });
-        ipcMain.on('minimize', () => miniWin!.minimize());
-        ipcMain.on('maximize', () => {
-          if (miniWin!.isMaximized()) {
-            miniWin!.unmaximize();
-            miniWin!.center();
-          } else {
-            miniWin!.maximize();
-          }
-        });
-        ipcMain.on('closeWindow', () => {
-          miniWin!.close();
-        });
         // Closing the mini player quits, even on macOS, where closing the last window doesn't.
         miniWin.on('closed', () => {
           if (!mainWin || mainWin.isDestroyed()) app.quit();
@@ -457,6 +462,7 @@ function createWindow() {
 
     mainIpcs(mainWin, OVERLAY_WEBPACK_ENTRY);
     qualityWorkerIpcs(mainWin, QUALITY_WORKER_WEBPACK_ENTRY);
+    registerTagManagerIpc(mainWin, TAG_MANAGER_WEBPACK_ENTRY);
     mainWin
       .loadURL(MAIN_WINDOW_WEBPACK_ENTRY)
       .catch(err => console.error('[main-window] Load failed:', err));

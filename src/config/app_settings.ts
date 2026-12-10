@@ -93,6 +93,13 @@ export interface AppSettings {
   artistImageFetchingEnabled: boolean;
   /** Looks up lyrics on LRCLIB for a song with no synced lyrics of its own. */
   lrclibLookup: LrclibLookup;
+  /** Lets Tag Manager and Edit Tags look tags up on MusicBrainz. */
+  musicBrainzLookup: boolean;
+  /** Lets a MusicBrainz match bring its cover from the Cover Art Archive. */
+  coverArtLookup: boolean;
+  /** Tag Manager writes the tags past the main seven: genre, composer, label and so on. */
+  tagManagerMoreTags: boolean;
+  tagManagerMusicBrainzIds: boolean;
   /** Off by default: the background scan costs CPU and a model download. */
   moodAnalysisEnabled: boolean;
   /** Let a track's lyrics shift its mood toward bright or dark. */
@@ -193,6 +200,10 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   showTotalTime: false,
   artistImageFetchingEnabled: true,
   lrclibLookup: 'ask',
+  musicBrainzLookup: false,
+  coverArtLookup: false,
+  tagManagerMoreTags: true,
+  tagManagerMusicBrainzIds: true,
   moodAnalysisEnabled: false,
   moodUseLyrics: true,
   moodMultiThread: false,

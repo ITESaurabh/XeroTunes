@@ -5,6 +5,14 @@
 ### Added
 
 - Added Licenses section to Settings > About.
+- Added Tag Manager, with Auto/Manual tag retrival powered by MusicBrainz. 
+- Added song identification by sound in Tag Manager, through AcoustID once you connect it.
+- Added album covers from the Cover Art Archive to Tag Manager.
+- Added option to Open in Tag Manager to Edit Tags and the track menu.
+
+### Fixed
+
+- Fixed tags written to WAV files not showing in Windows File Explorer, or showing with the last letter cut off.
 
 ## [0.70.0-beta.1]
 

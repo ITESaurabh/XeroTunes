@@ -15,6 +15,47 @@ function makeSilentMp3(filePath) {
   fs.writeFileSync(filePath, Buffer.concat([frame, frame, frame]));
 }
 
+// A second of silence, 8-bit mono, with no tags.
+function makeSilentWav(filePath) {
+  const data = Buffer.alloc(8000, 0x80);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(8000, 24);
+  h.writeUInt32LE(8000, 28);
+  h.writeUInt16LE(1, 32);
+  h.writeUInt16LE(8, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(data.length, 40);
+  fs.writeFileSync(filePath, Buffer.concat([h, data]));
+}
+
+/** Top-level chunk ids in file order, and the INFO list's raw values. */
+function riffLayout(filePath) {
+  const b = fs.readFileSync(filePath);
+  const order = [];
+  const info = {};
+  for (let p = 12; p + 8 <= b.length;) {
+    const id = b.toString('latin1', p, p + 4);
+    const len = b.readUInt32LE(p + 4);
+    const type = id === 'LIST' ? b.toString('latin1', p + 8, p + 12) : '';
+    order.push(type ? `LIST:${type}` : id);
+    if (type === 'INFO') {
+      for (let q = p + 12; q + 8 <= p + 8 + len;) {
+        const n = b.readUInt32LE(q + 4);
+        info[b.toString('latin1', q, q + 4)] = b.subarray(q + 8, q + 8 + n);
+        q += 8 + n + (n & 1);
+      }
+    }
+    p += 8 + len + (len & 1);
+  }
+  return { order, info, riffOk: b.readUInt32LE(4) === b.length - 8 };
+}
+
 // 1x1 red PNG.
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -43,6 +84,21 @@ async function main() {
     encodedBy: 'XeroTunes',
     lyrics: '[00:07.19]first line\n[00:08.56]second line',
     artPath: art,
+    trackCount: 12,
+    discCount: 2,
+    composers: ['Composer A'],
+    conductor: 'Conductor A',
+    publisher: 'Label A',
+    isrc: 'XXA000000001',
+    albumArtistsSort: ['Alpha'],
+    musicBrainzTrackId: '00000000-0000-4000-8000-000000000011',
+    musicBrainzReleaseId: '00000000-0000-4000-8000-000000000001',
+    musicBrainzReleaseGroupId: '00000000-0000-4000-8000-000000000002',
+    musicBrainzArtistId: '00000000-0000-4000-8000-000000000003',
+    musicBrainzReleaseArtistId: '00000000-0000-4000-8000-000000000004',
+    musicBrainzReleaseType: 'album',
+    musicBrainzReleaseStatus: 'official',
+    musicBrainzReleaseCountry: 'GB',
   });
 
   let common = (await parseFile(mp3)).common;
@@ -64,6 +120,25 @@ async function main() {
     ? common.lyrics.map(l => (typeof l === 'string' ? l : l.text)).join('\n')
     : common.lyrics;
   assert.strictEqual(embedded, '[00:07.19]first line\n[00:08.56]second line');
+  // Tag Manager's extra MusicBrainz tags. Each has to read back as written, or the
+  // file would show the same change as still to write after every write.
+  assert.strictEqual(common.track.of, 12);
+  assert.strictEqual(common.disk.of, 2);
+  assert.deepStrictEqual(common.composer, ['Composer A']);
+  assert.deepStrictEqual(common.conductor, ['Conductor A']);
+  assert.deepStrictEqual(common.label, ['Label A']);
+  assert.deepStrictEqual(common.isrc, ['XXA000000001']);
+  assert.strictEqual(common.albumartistsort, 'Alpha');
+  assert.strictEqual(common.musicbrainz_recordingid, '00000000-0000-4000-8000-000000000011');
+  assert.strictEqual(common.musicbrainz_albumid, '00000000-0000-4000-8000-000000000001');
+  assert.strictEqual(common.musicbrainz_releasegroupid, '00000000-0000-4000-8000-000000000002');
+  assert.deepStrictEqual(common.musicbrainz_artistid, ['00000000-0000-4000-8000-000000000003']);
+  assert.deepStrictEqual(common.musicbrainz_albumartistid, [
+    '00000000-0000-4000-8000-000000000004',
+  ]);
+  assert.deepStrictEqual(common.releasetype, ['album']);
+  assert.strictEqual(common.releasestatus, 'official');
+  assert.strictEqual(common.releasecountry, 'GB');
 
   // A second write must leave untouched fields alone; that is what makes an
   // album-wide edit safe to apply over per-track values.
@@ -127,6 +202,56 @@ async function main() {
   writeTags(legacy, { artPath: liar });
   const sniffed = await parseFile(legacy);
   assert.strictEqual(sniffed.common.picture[0].format, 'image/png');
+
+  // WAV: Windows Explorer reads only the RIFF INFO list, only after the audio, in
+  // its code page with a closing NUL, and album and track from IPRD and ITRK.
+  const wav = path.join(dir, 'sample.wav');
+  makeSilentWav(wav);
+  writeTags(wav, {
+    title: 'Song’s Theme',
+    artists: ['Test Artist'],
+    album: 'Album A',
+    track: 3,
+    year: 2026,
+  });
+  let riff = riffLayout(wav);
+  assert.ok(riff.riffOk, 'RIFF size must match the file');
+  assert.ok(
+    riff.order.indexOf('LIST:INFO') > riff.order.indexOf('data'),
+    `INFO after the audio, got ${riff.order}`
+  );
+  // 0x92 is Windows-1252's right single quote.
+  assert.deepStrictEqual(
+    [...riff.info.INAM],
+    [...Buffer.from('Song\x92s Theme\0', 'latin1')],
+    'INAM in Windows-1252 with a closing NUL'
+  );
+  assert.strictEqual(riff.info.IPRD.toString('latin1'), 'Album A\0');
+  assert.strictEqual(riff.info.ITRK.toString('latin1'), '3\0');
+  assert.strictEqual(riff.info.IART.toString('latin1'), 'Test Artist\0');
+  common = (await parseFile(wav)).common;
+  assert.strictEqual(common.title, 'Song’s Theme', 'the ID3 tag keeps the real text');
+  assert.strictEqual(common.track.no, 3);
+
+  // A stale ID3 chunk from an older write, after the audio: the next write drops it.
+  fs.appendFileSync(
+    wav,
+    Buffer.concat([Buffer.from('id3 '), Buffer.from([4, 0, 0, 0]), Buffer.from('ID3\0')])
+  );
+  const grown = fs.readFileSync(wav);
+  grown.writeUInt32LE(grown.length - 8, 4);
+  fs.writeFileSync(wav, grown);
+  writeTags(wav, { album: 'Album B' });
+  riff = riffLayout(wav);
+  assert.strictEqual(riff.order.filter(id => id === 'id3 ').length, 1, `${riff.order}`);
+  assert.strictEqual(riff.info.IPRD.toString('latin1'), 'Album B\0');
+  assert.strictEqual(
+    riff.info.INAM.toString('latin1'),
+    'Song\x92s Theme\0',
+    'untouched fields stay'
+  );
+  assert.ok(riff.riffOk);
+  assert.strictEqual((await parseFile(wav)).common.album, 'Album B');
 
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('tagWriter: all assertions passed');

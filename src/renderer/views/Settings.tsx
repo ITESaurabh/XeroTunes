@@ -159,6 +159,7 @@ import { AMETHYST, AppTheme, parseTheme } from '../../config/theme';
 import ThemeEditorDialog from '../components/ThemeEditorDialog';
 import FactoryResetDialog from '../components/FactoryResetDialog';
 import DuplicateTracksDialog from '../components/DuplicateTracksDialog';
+import OnlineTagsSettings from './settings/OnlineTagsSettings';
 import XeroLogoMark from '../components/XeroLogoMark';
 import { checkForUpdate, useUpdateStatus } from '../utils/useUpdateStatus';
 import { gnomeCircleBgFor, gnomeIconFilterFor } from '../components/Titlebar';
@@ -1961,6 +1962,7 @@ const Settings: React.FC = () => {
             </List>
           </List>
         </Box>
+        <OnlineTagsSettings />
         <Box component="li" sx={featureGroupSx}>
           <List disablePadding>
             <ListItem>

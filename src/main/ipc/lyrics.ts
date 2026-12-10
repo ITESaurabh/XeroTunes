@@ -6,13 +6,12 @@ import { APP_NAME, LRCLIB_APP_ID, REPO_URL } from '../../config/constants';
 import type { LrclibLookup } from '../../config/app_settings';
 import {
   artistFromRawTag,
-  createRequestQueue,
   lrclibGetUrl,
   readLrclibRecord,
-  retryAfterMs,
   type LrclibQuery,
   type LrclibResult,
 } from '../utils/lrclib';
+import { createRequestQueue, retryAfterMs, userAgent } from '../utils/onlineRequests';
 
 const DAY = 24 * 60 * 60 * 1000;
 // LRCLIB fetches songs it was asked about in the background, so a miss is worth asking again later.
@@ -37,7 +36,7 @@ let appIdRejected = false;
 
 function headers(): Record<string, string> {
   const h: Record<string, string> = {
-    'User-Agent': `${APP_NAME} v${app.getVersion()} (${REPO_URL})`,
+    'User-Agent': userAgent(APP_NAME, app.getVersion(), REPO_URL),
   };
   if (LRCLIB_APP_ID && !appIdRejected) h['Lrclib-App-Id'] = LRCLIB_APP_ID;
   return h;

@@ -19,6 +19,7 @@ import heartOffIcon from '@iconify/icons-fluent/heart-off-24-regular';
 import albumIcon from '@iconify/icons-fluent/album-24-regular';
 import artistIcon from '@iconify/icons-fluent/mic-24-regular';
 import editIcon from '@iconify/icons-fluent/edit-24-regular';
+import tagIcon from '@iconify/icons-fluent/tag-24-regular';
 import copyIcon from '@iconify/icons-fluent/copy-24-regular';
 import infoIcon from '@iconify/icons-fluent/info-24-regular';
 import qualityIcon from '@iconify/icons-fluent/pulse-24-regular';
@@ -75,7 +76,7 @@ interface Props {
 const TrackContextMenu: React.FC<Props> = ({ menu, onClose, extra }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { invokeEventToMainProcess } = useIpc();
+  const { invokeEventToMainProcess, sendEventToMainProcess } = useIpc();
   const { state, dispatch } = useContext(store);
 
   const [playlistAnchor, setPlaylistAnchor] = useState<HTMLElement | null>(null);
@@ -245,6 +246,18 @@ const TrackContextMenu: React.FC<Props> = ({ menu, onClose, extra }) => {
             <Icon icon={editIcon} width={20} />
           </ListItemIcon>
           <ListItemText>Edit tags</ListItemText>
+        </MenuItem>
+        <MenuItem
+          disabled={typeof song?.Id !== 'number' || typeof uri !== 'string' || !isTaggable(uri)}
+          onClick={() => {
+            sendEventToMainProcess('open-tag-manager', { trackIds: [song?.Id] });
+            close();
+          }}
+        >
+          <ListItemIcon>
+            <Icon icon={tagIcon} width={20} />
+          </ListItemIcon>
+          <ListItemText>Open in Tag Manager</ListItemText>
         </MenuItem>
         <MenuItem onClick={e => setCopyAnchor(e.currentTarget)}>
           <ListItemIcon>

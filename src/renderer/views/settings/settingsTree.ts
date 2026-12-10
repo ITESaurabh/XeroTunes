@@ -114,10 +114,13 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
   },
   online: {
     title: 'Online Lookups',
-    summary: 'Lyrics from LRCLIB, artist images',
+    summary: 'Lyrics from LRCLIB, tags from MusicBrainz, artist images',
     settings: [
       'Online lyrics',
       'Clear saved lyrics',
+      'Tags from MusicBrainz',
+      'Covers from Cover Art Archive',
+      'Identify songs by sound',
       'Fetch artist images',
       'Retry artists with no match',
     ],
