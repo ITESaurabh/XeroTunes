@@ -1,5 +1,6 @@
 import {
   app,
+  autoUpdater,
   BrowserWindow,
   type BrowserWindowConstructorOptions,
   dialog,
@@ -46,6 +47,7 @@ import {
 import { startStreamMeta, stopStreamMeta, StreamMetadata } from '../modules/StreamMeta';
 import { initSignInProtection } from '../modules/SignInProtection';
 import { guardClose } from './closeGuard';
+import { createTray, refreshTray, removeTray, setTrayNowPlaying } from './tray';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db: any = dbModule;
 
@@ -432,6 +434,7 @@ export function registerSettingsIpc() {
   ipcMain.on('write-app-settings-sync', (event, settings) => {
     writeSettingsFile(settings);
     event.returnValue = settings;
+    refreshTray();
   });
 
   ipcMain.on('get-onboarding-status', event => {
@@ -653,6 +656,14 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   app.on('before-quit', () => {
     quitting = true;
   });
+  // Neither of these sends before-quit until the windows have closed, so without them
+  // Close to tray would hold up an update or a Windows shutdown.
+  autoUpdater.on('before-quit-for-update', () => {
+    quitting = true;
+  });
+  mainWin.on('query-session-end', () => {
+    quitting = true;
+  });
 
   // A sync or a scan writes rows as it goes, so closing mid-way leaves the
   // library half built. The prompt is a system dialog because it has to outlive
@@ -669,6 +680,11 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       } else {
         mainWin.hide();
       }
+      return;
+    }
+    if (!quitting && readSettingsFile().closeToTray === true) {
+      event.preventDefault();
+      mainWin.hide();
       return;
     }
     const busy = isSyncing() ? 'sync' : activeScanWorker ? 'scan' : null;
@@ -898,9 +914,18 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   }
 
   // Renderer tells us when play state changes so we can flip the icon
-  ipcMain.on('thumbar-update', (_, { isPlaying }) => {
-    updateThumbar(isPlaying);
+  ipcMain.on('thumbar-update', (_, nowPlaying) => {
+    updateThumbar(nowPlaying?.isPlaying === true);
+    setTrayNowPlaying(nowPlaying);
   });
+  createTray(mainWin, {
+    get: () => readSettingsFile().closeToTray === true,
+    set: enabled => {
+      writeSettingsFile({ ...readSettingsFile(), closeToTray: enabled });
+      sendMessageToRendererProcess(mainWin, 'close-to-tray', enabled);
+    },
+  });
+  mainWin.on('closed', removeTray);
 
   // Register after window is shown (setThumbarButtons requires a visible HWND)
   mainWin.on('show', () => updateThumbar(thumbarIsPlaying));

@@ -65,6 +65,8 @@ import {
   getLoudnessTarget,
   getNormalization,
   getUntaggedGain,
+  getSavedPosition,
+  setSavedPosition,
 } from '../utils/LocStoreUtil';
 import {
   applyEqualizer,
@@ -122,6 +124,7 @@ import bookmark24Regular from '@iconify/icons-fluent/bookmark-24-regular';
 import bookmark24Filled from '@iconify/icons-fluent/bookmark-24-filled';
 import queue24Regular from '@iconify/icons-fluent/apps-list-24-regular';
 import weatherMoon24Regular from '@iconify/icons-fluent/weather-moon-24-regular';
+import { pastPlayCountPoint, pastScrobblePoint, resumeAt } from '../utils/listenPoints';
 import incognito24Regular from '@iconify/icons-fluent/incognito-24-regular';
 import SleepTimerDialog from './SleepTimerDialog';
 import { setPrivateMode, usePrivateMode } from '../utils/privateMode';
@@ -649,6 +652,7 @@ export default function PlayBar() {
   // ── Scrobbling (Last.fm / ListenBrainz) ──────────────────────────────
   // Refs, not state: the 1Hz tick below reads them without restarting itself.
   const scrobbledRef = useRef(false);
+  const playedCountedRef = useRef(false);
   const trackStartedAtRef = useRef(0);
   // One song from start to leave, or one loop on repeat-one. The 1Hz tick fills it in.
   const listenRef = useRef(newListen());
@@ -854,6 +858,49 @@ export default function PlayBar() {
       if (audioRef.current) audioRef.current.src = '';
       setPaused(true);
     }
+  }, [songPath]);
+
+  // ── Resume where the last session left off ─────────────────────────────
+  // Read at mount: only the song restored from the queue resumes.
+  const resumeRef = useRef(getSavedPosition());
+  const trackUriRef = useRef(trackUri);
+  trackUriRef.current = trackUri;
+  const positionSavedAtRef = useRef(0);
+  const savePosition = useCallback(() => {
+    const audio = audioRef.current;
+    const id = currentTrackIdRef.current;
+    const uri = trackUriRef.current;
+    // Before the restored song has seeked, saving would overwrite its point with 0.
+    if (resumeRef.current || !audio || id == null || !uri || isLiveRef.current) return;
+    // Mid-skip the element still holds the last song.
+    if (audio.getAttribute('src') !== toMediaSrc(uri)) return;
+    setSavedPosition({ id, uri, at: audio.currentTime });
+    positionSavedAtRef.current = Date.now();
+  }, []);
+  useEffect(() => {
+    if (paused) savePosition();
+  }, [paused, savePosition]);
+  useEffect(() => {
+    window.addEventListener('beforeunload', savePosition);
+    return () => window.removeEventListener('beforeunload', savePosition);
+  }, [savePosition]);
+  useEffect(() => {
+    const saved = resumeRef.current;
+    const audio = audioRef.current;
+    if (!saved || !audio || !songPath) return;
+    const seek = () => {
+      resumeRef.current = null;
+      const d = audio.duration;
+      const at = resumeAt(saved, currentTrackIdRef.current, songPath, d);
+      if (at == null) return;
+      audio.currentTime = at;
+      // Counted last session; past these points it would count again.
+      if (pastPlayCountPoint(at, d)) playedCountedRef.current = true;
+      if (pastScrobblePoint(at, d)) scrobbledRef.current = true;
+    };
+    if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) return seek();
+    audio.addEventListener('loadedmetadata', seek, { once: true });
+    return () => audio.removeEventListener('loadedmetadata', seek);
   }, [songPath]);
 
   useEffect(() => {
@@ -1389,7 +1436,6 @@ export default function PlayBar() {
   }, [scrobbleMeta, paused, duration]);
 
   // ── Track play count / last-played + OS seek bar, coalesced 1Hz tick ──
-  const playedCountedRef = useRef(false);
   useEffect(() => {
     playedCountedRef.current = false;
     startScrobbleWindow();
@@ -1425,6 +1471,9 @@ export default function PlayBar() {
       // still holds the old song, whose position would count toward the new one.
       if (audio.getAttribute('src') !== src) return;
 
+      // By the clock: hidden in the tray, this tick runs late.
+      if (Date.now() - positionSavedAtRef.current >= 5000) savePosition();
+
       const listen = listenRef.current;
       // The element's length, not `duration`, which keeps the last song's until metadata loads.
       // Songs of 30 s or less never reach the scrobble point, so History leaves them out.
@@ -1438,15 +1487,13 @@ export default function PlayBar() {
       }
       if (counts) listen.heard++;
 
-      if (!playedCountedRef.current && !listen.hidden && pos / duration >= 0.7) {
+      if (!playedCountedRef.current && !listen.hidden && pastPlayCountPoint(pos, duration)) {
         playedCountedRef.current = true;
         ipcRenderer.send('track-played', { trackId });
         notePlayed(trackId);
       }
 
-      // Last.fm's rule: tracks over 30s count at half their length or 4
-      // minutes in, whichever comes first. ListenBrainz uses the same one.
-      if (!scrobbledRef.current && duration > 30 && pos >= Math.min(duration / 2, 240)) {
+      if (!scrobbledRef.current && pastScrobblePoint(pos, duration)) {
         scrobbledRef.current = true;
         if (listen.entry) ipcRenderer.send('history-add', { ...listen.entry, skipped: false });
         const meta = scrobbleMetaRef.current;
@@ -1463,7 +1510,7 @@ export default function PlayBar() {
     tick(false);
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [paused, duration, state.track?.Id, trackUri]);
+  }, [paused, duration, state.track?.Id, trackUri, savePosition]);
 
   // ── Play/Pause overlay notify ──────────────────────────────────────────
   const prevPausedRef = useRef<boolean | null>(null);
@@ -1693,9 +1740,16 @@ export default function PlayBar() {
   }, [handleVolumeChange, handleSeekCommit, duration]);
 
   // ── Thumbnail toolbar sync ──────────────────────────────────────────
+  // The tray's menu and tooltip read the song from this too.
+  const trayTitle = state.track?.Title;
+  const trayArtist = artistNames.join(', ');
   useEffect(() => {
-    ipcRenderer.send('thumbar-update', { isPlaying: !paused });
-  }, [paused]);
+    ipcRenderer.send('thumbar-update', {
+      isPlaying: !paused,
+      title: trayTitle,
+      artist: trayArtist,
+    });
+  }, [paused, trayTitle, trayArtist]);
 
   useEffect(() => {
     const onToggle = () => setPaused(prev => !prev);

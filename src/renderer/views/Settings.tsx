@@ -43,6 +43,7 @@ import speakerIcon from '@iconify/icons-fluent/speaker-2-24-regular';
 import syncIcon from '@iconify/icons-fluent/arrow-sync-24-regular';
 import zoomIcon from '@iconify/icons-fluent/zoom-in-24-regular';
 import windowIcon from '@iconify/icons-fluent/window-24-regular';
+import closeWindowIcon from '@iconify/icons-fluent/dismiss-square-24-regular';
 import accessibilityIcon from '@iconify/icons-fluent/accessibility-24-regular';
 import FloatingScrollbar from '../components/FloatingScrollbar';
 import streamIcon from '@iconify/icons-fluent/live-24-regular';
@@ -103,6 +104,9 @@ import {
   setStartInVinylMode,
   getRememberWindow,
   setRememberWindow,
+  getCloseToTray,
+  setCloseToTray,
+  onCloseToTrayChange,
   WINDOW_SCALE_EVENT,
   getArtistImageFetchingEnabled,
   getLrclibLookup,
@@ -814,6 +818,8 @@ const Settings: React.FC = () => {
   const [overlayEnabled, setOverlayEnabledState] = React.useState<boolean>(getOverlayEnabled);
   const [startInVinyl, setStartInVinyl] = React.useState<boolean>(getStartInVinylMode);
   const [rememberWindow, setRememberWindowState] = React.useState<boolean>(getRememberWindow);
+  const [closeToTray, setCloseToTrayState] = React.useState<boolean>(getCloseToTray);
+  React.useEffect(() => onCloseToTrayChange(setCloseToTrayState), []);
   const [watchFolders, setWatchFoldersState] = React.useState<boolean>(getWatchFolders);
   const privateMode = usePrivateMode();
   const [playbackHistory, setPlaybackHistoryState] =
@@ -1630,6 +1636,28 @@ const Settings: React.FC = () => {
             sx={{ mr: 0.5 }}
           />
         </ListItem>
+        {/* macOS keeps the app running in the Dock when its window closes. */}
+        {currOs !== OS_MAC && (
+          <ListItem>
+            <ListItemIcon>
+              <Icon icon={closeWindowIcon} width={'2rem'} />
+            </ListItemIcon>
+            <ListItemText
+              id="switch-list-label-close-to-tray"
+              primary="Close to tray"
+              secondary="The close button hides the window to the tray and the music keeps playing"
+            />
+            <XTSwitch
+              checked={closeToTray}
+              onChange={e => {
+                setCloseToTrayState(e.target.checked);
+                setCloseToTray(e.target.checked);
+              }}
+              inputProps={{ 'aria-labelledby': 'switch-list-label-close-to-tray' }}
+              sx={{ mr: 0.5 }}
+            />
+          </ListItem>
+        )}
         <ListItem>
           <ListItemIcon>
             <Icon icon={zoomIcon} width={'2rem'} />

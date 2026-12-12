@@ -119,6 +119,8 @@ export interface AppSettings {
   windowScale: number;
   /** Reopen the main window on the screen it closed on, maximised if it was. */
   rememberWindow: boolean;
+  /** Windows and Linux only; macOS never quits when its window closes. */
+  closeToTray: boolean;
   startInVinylMode: boolean;
   queueShowPlayed: boolean;
   showTotalTime: boolean;
@@ -214,4 +216,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   streamHistoryDays: 3,
   windowScale: 1,
   rememberWindow: true,
+  closeToTray: false,
 };

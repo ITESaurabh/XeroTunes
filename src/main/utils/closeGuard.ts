@@ -21,7 +21,7 @@ export function guardClose(win: BrowserWindow) {
   ipcMain.on('nav-guard-active', onActive);
   ipcMain.on('confirm-close-reply', onReply);
   win.on('close', event => {
-    if (approved || !guarded || contents.isDestroyed()) return;
+    if (approved || !guarded || contents.isDestroyed() || event.defaultPrevented) return;
     event.preventDefault();
     contents.send('confirm-close');
   });

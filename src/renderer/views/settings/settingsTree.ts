@@ -88,10 +88,11 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
   },
   display: {
     title: 'Display',
-    summary: 'Start in Vinyl Mode, last screen, window scaling, scrollbars',
+    summary: 'Start in Vinyl Mode, last screen, close to tray, window scaling, scrollbars',
     settings: [
       'Start in Vinyl Mode',
       'Open on the last screen',
+      'Close to tray',
       'Window Scaling',
       'Always show scrollbars',
     ],

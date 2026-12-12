@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Added tray icon with playback controls on Windows and Linux.
+- Added Close to tray to Settings > Display and the tray menu.
+- Added resuming the last song where you left off.
+
 ## [v0.80.0-beta.1]
 
 ### Added

@@ -32,6 +32,7 @@ import {
 } from '../../config/equalizer';
 import { parseTransitions, type TransitionSettings } from '../../config/transitions';
 import { volumeGain, volumePosition } from './deckMix';
+import type { SavedPosition } from './listenPoints';
 
 const QUEUE_STATE_KEY = 'queueState';
 const { ipcRenderer } = window.require('electron');
@@ -522,6 +523,21 @@ export function getQueueState(): QueueState | null {
   return readQueueState();
 }
 
+const POSITION_KEY = 'playbackPosition';
+
+export function getSavedPosition(): SavedPosition | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(POSITION_KEY) ?? 'null');
+    return v && typeof v.uri === 'string' && Number.isFinite(v.at) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setSavedPosition(pos: SavedPosition): void {
+  localStorage.setItem(POSITION_KEY, JSON.stringify(pos));
+}
+
 export function getOverlayEnabled(): boolean {
   return getSettings().overlayEnabled;
 }
@@ -544,6 +560,21 @@ export function getRememberWindow(): boolean {
 
 export function setRememberWindow(enabled: boolean): void {
   updateSettings({ rememberWindow: enabled });
+}
+
+export function getCloseToTray(): boolean {
+  return getSettings().closeToTray === true;
+}
+
+export function setCloseToTray(enabled: boolean): void {
+  updateSettings({ closeToTray: enabled });
+}
+
+/** Main sends this when the tray menu flips Close to tray. */
+export function onCloseToTrayChange(listener: (enabled: boolean) => void): () => void {
+  const handler = (_e: unknown, enabled: unknown) => listener(enabled === true);
+  ipcRenderer.on('close-to-tray', handler);
+  return () => ipcRenderer.removeListener('close-to-tray', handler);
 }
 
 export function getQueueShowPlayed(): boolean {
