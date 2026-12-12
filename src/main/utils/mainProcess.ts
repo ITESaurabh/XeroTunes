@@ -89,7 +89,7 @@ import {
 } from '../sources/sync';
 import { TRACK_ARTIST_NAMES, albumArtistNames } from '../db/fragments';
 import { cleanupOrphans } from '../db/cleanup';
-import { ScanMode, REPO_URL, isTaggable } from '../../config/constants';
+import { ScanMode, REPO_URL, isTaggable, MOST_PLAYED_MIN_PLAYS } from '../../config/constants';
 import { CHANNEL, IDENTITY } from '../../config/channel';
 import { compareVersions } from '../modules/updateCheck';
 import { isUnderAnyRoot, SUPPORTED_EXTENSIONS } from './libraryRules';
@@ -807,6 +807,8 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     db.prepare(
       'UPDATE Track SET PlayedTimes = COALESCE(PlayedTimes, 0) + 1, LastPlayedAt = ? WHERE Id = ?'
     ).run(Date.now(), trackId);
+    // Refreshes the left menu's play counts.
+    sendMessageToRendererProcess(mainWin, 'plays-updated');
   });
   ipcMain.handle('get-recent-plays', (_e, { since }: { since?: unknown } = {}) =>
     db
@@ -992,6 +994,12 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
             .get() as { count: number }
         ).count
       );
+      const count = (sql: string) => (db.prepare(sql).get() as { count: number }).count;
+      const sources = db.prepare('SELECT Id, Type FROM Source').all() as {
+        Id: number;
+        Type: string;
+      }[];
+      const servers = sources.filter(s => schemeRoot(s.Type, s.Id)).length;
       return {
         songs,
         albums,
@@ -1004,6 +1012,17 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         playlists,
         streams,
         recentlyAdded,
+        mostPlayed: count(
+          `SELECT COUNT(*) AS count FROM Track WHERE PlayedTimes >= ${MOST_PLAYED_MIN_PLAYS}`
+        ),
+        recentlyPlayed: count(
+          'SELECT COUNT(*) AS count FROM Track WHERE LastPlayedAt IS NOT NULL'
+        ),
+        neverPlayed: count(
+          'SELECT COUNT(*) AS count FROM Track WHERE COALESCE(PlayedTimes, 0) = 0'
+        ),
+        history: count('SELECT COUNT(*) AS count FROM PlayHistory WHERE Skipped = 0'),
+        rootFolders: count('SELECT COUNT(*) AS count FROM MusicFolder') + servers,
       };
     } catch {
       return {
@@ -1018,6 +1037,11 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         playlists: 0,
         streams: 0,
         recentlyAdded: 0,
+        mostPlayed: 0,
+        recentlyPlayed: 0,
+        neverPlayed: 0,
+        history: 0,
+        rootFolders: 0,
       };
     }
   });
@@ -2602,6 +2626,50 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       GROUP BY Track.Id
       ORDER BY Track.DateAdded DESC
       LIMIT 200
+    `
+      )
+      .all();
+  });
+
+  // PlayedTimes and LastPlayedAt move together, at 70% of a song (track-played).
+  const PLAYED_LISTS = {
+    most: {
+      where: `Track.PlayedTimes >= ${MOST_PLAYED_MIN_PLAYS}`,
+      order: 'Track.PlayedTimes DESC, Track.LastPlayedAt DESC',
+    },
+    recent: { where: 'Track.LastPlayedAt IS NOT NULL', order: 'Track.LastPlayedAt DESC' },
+    never: { where: 'COALESCE(Track.PlayedTimes, 0) = 0', order: 'Track.DateAdded DESC' },
+  } as const;
+  ipcMain.handle('get-played-songs', (_e, { kind }: { kind?: unknown } = {}) => {
+    if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(PLAYED_LISTS, kind)) {
+      return [];
+    }
+    const list = PLAYED_LISTS[kind as keyof typeof PLAYED_LISTS];
+    return db
+      .prepare(
+        `
+      SELECT
+        Track.Id,
+        Track.Title,
+        Track.Uri,
+        Track.Extension,
+        Track.Year,
+        Track.TrackNumber,
+        Track.AlbumArt,
+        Track.Duration,
+        Track.AlbumId,
+        Track.DateAdded,
+        Track.PlayedTimes,
+        Track.LastPlayedAt,
+        ${TRACK_ARTIST_NAMES},
+        Album.Title AS AlbumTitle,
+        Genre.Name AS GenreName
+      FROM Track
+      LEFT JOIN Album ON Track.AlbumId = Album.Id
+      LEFT JOIN Genre ON Track.GenreId = Genre.Id
+      WHERE ${list.where}
+      GROUP BY Track.Id
+      ORDER BY ${list.order}
     `
       )
       .all();

@@ -204,12 +204,17 @@ export const IpcProvider = ({ children, mini = false }: IpcProviderProps) => {
     ipcRenderer.on('scan-progress', handleScanProgress);
     ipcRenderer.on('scan-end', handleScanEnd);
     ipcRenderer.on('library-updated', handleLibraryUpdated);
+    // Plays move the left menu's played-page and Playback History counts.
+    ipcRenderer.on('plays-updated', refreshStats);
+    ipcRenderer.on('history-updated', refreshStats);
     return () => {
       ipcRenderer.removeListener('sync-state', handleSyncState);
       ipcRenderer.removeListener('scan-start', handleScanStart);
       ipcRenderer.removeListener('scan-progress', handleScanProgress);
       ipcRenderer.removeListener('scan-end', handleScanEnd);
       ipcRenderer.removeListener('library-updated', handleLibraryUpdated);
+      ipcRenderer.removeListener('plays-updated', refreshStats);
+      ipcRenderer.removeListener('history-updated', refreshStats);
     };
   }, [mini, dispatch]);
 

@@ -1,7 +1,12 @@
 /** Self-check: run with `node src/renderer/utils/listenPoints.check.ts`. */
 import assert from 'node:assert';
 import { test } from 'node:test';
-import { pastPlayCountPoint, pastScrobblePoint, resumeAt } from './listenPoints.ts';
+import {
+  pastPlayCountPoint,
+  pastScrobblePoint,
+  previousRestarts,
+  resumeAt,
+} from './listenPoints.ts';
 
 const saved = { id: 7, uri: 'C:/Music/Test Artist/Song A.flac', at: 95 };
 
@@ -19,6 +24,13 @@ test('radio, the last 5 s and the very start open at the top', () => {
   assert.equal(resumeAt(saved, 7, saved.uri, Infinity), null);
   assert.equal(resumeAt(saved, 7, saved.uri, 99), null);
   assert.equal(resumeAt({ ...saved, at: 0 }, 7, saved.uri, 200), null);
+});
+
+test('Previous rewinds past 3 s and goes back a song before; radio always goes back', () => {
+  assert.equal(previousRestarts(3.5, false), true);
+  assert.equal(previousRestarts(3, false), false);
+  assert.equal(previousRestarts(0.4, false), false);
+  assert.equal(previousRestarts(120, true), false);
 });
 
 test('play count at 70%, scrobble at half or 4 minutes, songs over 30 s only', () => {

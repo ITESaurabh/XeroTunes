@@ -21,53 +21,15 @@ import {
 import SearchBar from './SearchBar';
 import FloatingScrollbar from './FloatingScrollbar';
 import { Link, useMatch, useResolvedPath } from 'react-router';
-import { IconifyIcon, Icon } from '@iconify/react';
-import musicNoteIcon from '@iconify/icons-fluent/music-note-2-24-regular';
-import musicNoteActiveIcon from '@iconify/icons-fluent/music-note-2-24-filled';
-import FavIcon from '@iconify/icons-fluent/heart-24-regular';
-import FavActiveIcon from '@iconify/icons-fluent/heart-24-filled';
-import playlistIcon from '@iconify/icons-fluent/navigation-play-20-regular';
-import playlistActiveIcon from '@iconify/icons-fluent/navigation-play-20-filled';
-import streamIcon from '@iconify/icons-fluent/live-24-regular';
-import streamActiveIcon from '@iconify/icons-fluent/live-24-filled';
-import albumIcon from '@iconify/icons-fluent/cd-16-regular';
-import albumActiveIcon from '@iconify/icons-fluent/cd-16-filled';
-import artistIcon from '@iconify/icons-fluent/mic-24-regular';
-import artistActiveIcon from '@iconify/icons-fluent/mic-24-filled';
-import albumArtistIcon from '@iconify/icons-fluent/book-open-microphone-24-regular';
-import albumArtistActiveIcon from '@iconify/icons-fluent/book-open-microphone-24-filled';
-import foldersIcon from '@iconify/icons-fluent/folder-24-regular';
-import foldersActiveIcon from '@iconify/icons-fluent/folder-24-filled';
-import foldersHierarchyIcon from '@iconify/icons-fluent/document-folder-24-regular';
-import foldersHierarchyActiveIcon from '@iconify/icons-fluent/document-folder-24-filled';
-import genresIcon from '@iconify/icons-fluent/guitar-24-regular';
-import genresActiveIcon from '@iconify/icons-fluent/guitar-24-filled';
-import yearsIcon from '@iconify/icons-fluent/timer-24-regular';
-import yearsActiveIcon from '@iconify/icons-fluent/timer-24-filled';
-import recentIcon from '@iconify/icons-fluent/add-circle-24-regular';
-import recentActiveIcon from '@iconify/icons-fluent/add-circle-24-filled';
-import vinylIcon from '@iconify/icons-fluent/record-24-regular';
-import vinylActiveIcon from '@iconify/icons-fluent/record-24-filled';
-import qualityIcon from '@iconify/icons-fluent/pulse-24-regular';
-import qualityActiveIcon from '@iconify/icons-fluent/pulse-24-filled';
+import { Icon } from '@iconify/react';
 import settingsIcon from '@iconify/icons-fluent/settings-24-regular';
 import settingsActiveIcon from '@iconify/icons-fluent/settings-24-filled';
-import tagIcon from '@iconify/icons-fluent/tag-24-regular';
-import { ipcRenderer } from 'electron';
-import { store, LibraryStats } from '../utils/store';
+import { store } from '../utils/store';
+import { DEFAULT_MENU_ORDER, MENU_ITEMS, type MenuItem } from './menuItems';
+import { arrangeMenu, isDivider, visibleMenu } from '../utils/leftMenu';
+import { getLeftMenu, LEFT_MENU_EVENT } from '../utils/LocStoreUtil';
 import { Theme } from '@mui/material/styles';
 import { AnimatePresence, motion } from 'motion/react';
-
-interface MenuItem {
-  title: string;
-  /** Without one, the item opens a window through onOpen and is never selected. */
-  href?: string;
-  onOpen?: () => void;
-  icon: IconifyIcon | string;
-  iconActive: IconifyIcon | string;
-  divider?: boolean;
-  statKey?: keyof LibraryStats;
-}
 
 interface MainDrawerProps {
   tempDrawer?: boolean;
@@ -96,120 +58,23 @@ const MenuTooltip = styled(({ className, ...props }: TooltipProps) => (
   },
 }));
 
-const menuItems: MenuItem[] = [
-  {
-    title: 'All Songs',
-    href: '/main_window',
-    icon: musicNoteIcon,
-    iconActive: musicNoteActiveIcon,
-    statKey: 'songs',
-  },
-  {
-    title: 'Favourites',
-    href: '/main_window/favourites',
-    icon: FavIcon,
-    iconActive: FavActiveIcon,
-    statKey: 'favourites',
-  },
-  {
-    title: 'Playlists',
-    href: '/main_window/playlists',
-    icon: playlistIcon,
-    iconActive: playlistActiveIcon,
-    statKey: 'playlists',
-  },
-  {
-    title: 'Streams',
-    href: '/main_window/streams',
-    icon: streamIcon,
-    iconActive: streamActiveIcon,
-    statKey: 'streams',
-  },
-  {
-    title: 'Recently Added',
-    href: '/main_window/recently-added',
-    icon: recentIcon,
-    iconActive: recentActiveIcon,
-    divider: true,
-    statKey: 'recentlyAdded',
-  },
-  {
-    title: 'Albums',
-    href: '/main_window/albums',
-    icon: albumIcon,
-    iconActive: albumActiveIcon,
-    statKey: 'albums',
-  },
-  {
-    title: 'Artists',
-    href: '/main_window/artists',
-    icon: artistIcon,
-    iconActive: artistActiveIcon,
-    statKey: 'artists',
-  },
-  {
-    title: 'Album Artists',
-    href: '/main_window/album-artists',
-    icon: albumArtistIcon,
-    iconActive: albumArtistActiveIcon,
-    divider: true,
-    statKey: 'albumArtists',
-  },
-  {
-    title: 'Folders',
-    href: '/main_window/folders',
-    icon: foldersIcon,
-    iconActive: foldersActiveIcon,
-    statKey: 'folders',
-  },
-  {
-    title: 'Folder Hierarchy',
-    href: '/main_window/folder-hierarchy',
-    icon: foldersHierarchyIcon,
-    iconActive: foldersHierarchyActiveIcon,
-    statKey: 'folders',
-  },
-  {
-    title: 'Genres',
-    href: '/main_window/genres',
-    icon: genresIcon,
-    iconActive: genresActiveIcon,
-    statKey: 'genres',
-  },
-  {
-    title: 'Years',
-    href: '/main_window/years',
-    icon: yearsIcon,
-    iconActive: yearsActiveIcon,
-    divider: true,
-    statKey: 'years',
-  },
-  {
-    title: 'Vinyl Mode',
-    href: '/main_window/vinyl',
-    icon: vinylIcon,
-    iconActive: vinylActiveIcon,
-  },
-  {
-    title: 'Quality Checker',
-    href: '/main_window/quality',
-    icon: qualityIcon,
-    iconActive: qualityActiveIcon,
-  },
-  {
-    title: 'Tag Manager',
-    onOpen: () => ipcRenderer.send('open-tag-manager'),
-    icon: tagIcon,
-    iconActive: tagIcon,
-  },
-];
-
 function MainDrawer({ tempDrawer }: MainDrawerProps) {
   const { state, dispatch } = useContext(store);
   const navScrollRef = React.useRef<HTMLUListElement | null>(null);
   const { isScanningLibrary, isSyncing, scanMode, scanProgress, libraryStats, isMenuExpanded } =
     state;
   const libraryBusy = (isScanningLibrary && scanMode !== 'quick') || isSyncing;
+
+  const [leftMenu, setLeftMenuState] = React.useState(getLeftMenu);
+  React.useEffect(() => {
+    const onChange = () => setLeftMenuState(getLeftMenu());
+    window.addEventListener(LEFT_MENU_EVENT, onChange);
+    return () => window.removeEventListener(LEFT_MENU_EVENT, onChange);
+  }, []);
+  const shown = React.useMemo(
+    () => visibleMenu(arrangeMenu(DEFAULT_MENU_ORDER, leftMenu.order), leftMenu.hidden),
+    [leftMenu]
+  );
 
   // The counts restart at each server, so the label says which one this is.
   const scanLabel = (() => {
@@ -269,16 +134,22 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
             toggleDrawer={toggleDrawer}
           />
         </ListSubheader>
-        {menuItems.map((item, index) => (
-          <CustomLink
-            key={index}
-            item={item}
-            stat={item.statKey && libraryStats ? libraryStats[item.statKey] : undefined}
-            showStat={isMenuExpanded}
-            menuExpanded={isMenuExpanded}
-            disabled={libraryBusy}
-          />
-        ))}
+        {shown.map(id => {
+          if (isDivider(id)) return <Divider key={id} sx={{ mb: 1 }} />;
+          const item = MENU_ITEMS.get(id);
+          return (
+            item && (
+              <CustomLink
+                key={id}
+                item={item}
+                stat={item.statKey && libraryStats ? libraryStats[item.statKey] : undefined}
+                showStat={isMenuExpanded}
+                menuExpanded={isMenuExpanded}
+                disabled={libraryBusy}
+              />
+            )
+          );
+        })}
       </List>
       <List sx={{ flexShrink: 0, p: 1, overflow: 'hidden' }}>
         {/* Scan progress banner */}
@@ -367,6 +238,7 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
         </AnimatePresence>
         <CustomLink
           item={{
+            id: 'settings',
             title: 'Settings',
             href: '/main_window/settings',
             icon: settingsIcon,
@@ -446,7 +318,6 @@ function CustomLink({ item, stat, showStat, menuExpanded, disabled, ...props }: 
           )}
         </ListItemButton>
       </MenuTooltip>
-      {item.divider && <Divider sx={{ mb: 1 }} />}
     </>
   );
 }

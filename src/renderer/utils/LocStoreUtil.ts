@@ -15,6 +15,7 @@ import {
   LrclibLookup,
   clampWindowScale,
   DEFAULT_CAST_VOLUME,
+  type LeftMenuSettings,
 } from '../../config/app_settings';
 import { AMETHYST, AppTheme, parseTheme } from '../../config/theme';
 import {
@@ -560,6 +561,22 @@ export function getRememberWindow(): boolean {
 
 export function setRememberWindow(enabled: boolean): void {
   updateSettings({ rememberWindow: enabled });
+}
+
+export const LEFT_MENU_EVENT = 'xt-left-menu-change';
+
+const stringIds = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+
+export function getLeftMenu(): LeftMenuSettings {
+  const v = getSettings().leftMenu;
+  if (!v) return DEFAULT_APP_SETTINGS.leftMenu;
+  return { order: stringIds(v.order), hidden: stringIds(v.hidden) };
+}
+
+export function setLeftMenu(leftMenu: LeftMenuSettings): void {
+  updateSettings({ leftMenu });
+  window.dispatchEvent(new Event(LEFT_MENU_EVENT));
 }
 
 export function getCloseToTray(): boolean {

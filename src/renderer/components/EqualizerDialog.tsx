@@ -17,8 +17,10 @@ import {
   EQ_MAX_DB,
   EQ_PRESETS,
   EqualizerSettings,
+  PREAMP_MAX_DB,
 } from '../../config/equalizer';
 import { CURVE_FREQS, bassDb, responseDb, solveGains } from '../utils/eqMath';
+import { useConfirm } from '../utils/useConfirm';
 
 interface EqualizerDialogProps {
   open: boolean;
@@ -47,6 +49,7 @@ const curveSvgSx = {
 
 const EqualizerDialog: React.FC<EqualizerDialogProps> = ({ open, onClose, notice }) => {
   const theme = useTheme();
+  const confirm = useConfirm();
   const [eq, setEq] = useState<EqualizerSettings>(getEqualizerSettings);
 
   useEffect(() => {
@@ -67,6 +70,8 @@ const EqualizerDialog: React.FC<EqualizerDialogProps> = ({ open, onClose, notice
   });
 
   const withBass = (bass: number): EqualizerSettings => ({ ...eq, enabled: true, bass });
+
+  const withPreamp = (preamp: number): EqualizerSettings => ({ ...eq, enabled: true, preamp });
 
   const curve = useMemo(() => {
     // CURVE_FREQS share the columns' half-band margins, so point k sits at x = k / last.
@@ -89,6 +94,18 @@ const EqualizerDialog: React.FC<EqualizerDialogProps> = ({ open, onClose, notice
   const activePreset = EQ_PRESETS[eq.preset] ? eq.preset : 'custom';
   const unsupported = Boolean(notice);
   const dimmed = !eq.enabled || unsupported;
+  const isFlat = eq.gains.every(g => g === 0) && eq.bass === 0 && eq.preamp === 0;
+
+  const handleReset = async () => {
+    const ok = await confirm({
+      title: 'Reset equalizer',
+      message: 'Reset the equalizer?',
+      detail: 'All tweaks will be set to default.',
+      confirmLabel: 'Reset',
+      destructive: true,
+    });
+    if (ok) save({ ...DEFAULT_EQUALIZER_SETTINGS, enabled: eq.enabled });
+  };
 
   return (
     <AppDialog
@@ -108,10 +125,7 @@ const EqualizerDialog: React.FC<EqualizerDialogProps> = ({ open, onClose, notice
       contentSx={{ overflowX: 'hidden' }}
       actions={
         <>
-          <Button
-            disabled={unsupported}
-            onClick={() => save({ ...DEFAULT_EQUALIZER_SETTINGS, enabled: eq.enabled })}
-          >
+          <Button disabled={unsupported || isFlat} onClick={handleReset}>
             Reset
           </Button>
           <Button variant="contained" onClick={onClose}>
@@ -161,6 +175,49 @@ const EqualizerDialog: React.FC<EqualizerDialogProps> = ({ open, onClose, notice
             }}
           >
             <Box sx={{ display: 'flex', gap: 1 }}>
+              <Box
+                sx={{
+                  width: 52,
+                  flexShrink: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  pr: 1,
+                  borderRight: 1,
+                  borderColor: 'divider',
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  sx={{
+                    height: 24,
+                    fontWeight: 600,
+                    fontVariantNumeric: 'tabular-nums',
+                    color: eq.preamp ? accent : 'text.disabled',
+                  }}
+                >
+                  {dbLabel(eq.preamp)}
+                </Typography>
+                <XTFader
+                  value={eq.preamp}
+                  min={-PREAMP_MAX_DB}
+                  max={PREAMP_MAX_DB}
+                  origin={0}
+                  step={1}
+                  disabled={unsupported}
+                  sx={{ height: FADER_H }}
+                  aria-label="Preamp"
+                  onChange={(_, v) => {
+                    const next = withPreamp(v as number);
+                    setEq(next);
+                    previewEqualizer(next);
+                  }}
+                  onChangeCommitted={(_, v) => setEqualizerSettings(withPreamp(v as number))}
+                />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 1.5 }}>
+                  Preamp
+                </Typography>
+              </Box>
               <Box sx={{ position: 'relative', width: 24, flexShrink: 0, mt: 3, height: FADER_H }}>
                 {GRID_DB.filter(db => db % 12 === 0).map(db => (
                   <Typography

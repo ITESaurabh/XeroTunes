@@ -10,6 +10,7 @@ export const REPO_URL = 'https://github.com/ITESaurabh/XeroTunes';
 export const SITE_URL = 'https://xerotunes.com';
 export const DISCORD_URL = 'https://discord.gg/DaKyJ3q9rF';
 export const SESSION_TIME = 30; // days
+export const MOST_PLAYED_MIN_PLAYS = 10;
 export type ScanMode = 'basic' | 'full' | 'artists' | 'files' | 'sync' | 'quick';
 
 // Containers the tag editor can write back to. node-taglib-sharp has no

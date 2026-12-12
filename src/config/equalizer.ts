@@ -9,6 +9,8 @@ export const EQ_Q = 1;
 
 export const EQ_MAX_DB = 12;
 
+export const PREAMP_MAX_DB = 12;
+
 /**
  * Bass boost after the bands, modelled on Android's stock BassBoost (AOSP
  * EffectBundle.cpp): a peak at 90 Hz worth up to 15 dB, with a high-pass under
@@ -27,6 +29,8 @@ export interface EqualizerSettings {
   gains: number[];
   /** dB at BASS_FREQ, 0 to BASS_MAX_DB. 0 takes the stage out of the chain. */
   bass: number;
+  /** dB, -PREAMP_MAX_DB to PREAMP_MAX_DB, on top of the curve's own headroom. */
+  preamp: number;
 }
 
 export const EQ_PRESETS: Record<string, { label: string; gains: number[] }> = {
@@ -47,6 +51,7 @@ export const DEFAULT_EQUALIZER_SETTINGS: EqualizerSettings = {
   preset: 'flat',
   gains: EQ_PRESETS.flat.gains,
   bass: 0,
+  preamp: 0,
 };
 
 export const TEMPO_MIN = 0.5;

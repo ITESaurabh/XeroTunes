@@ -71,6 +71,13 @@ export interface LibrarySettings {
   watchFolders: boolean;
 }
 
+/** Ids from MENU_ITEMS in renderer/components/menuItems.ts, separators included. */
+export interface LeftMenuSettings {
+  /** Empty keeps the default order. */
+  order: string[];
+  hidden: string[];
+}
+
 export interface FolderViewSettings {
   viewMode: ViewMode;
   gridSize: GridSize;
@@ -121,6 +128,7 @@ export interface AppSettings {
   rememberWindow: boolean;
   /** Windows and Linux only; macOS never quits when its window closes. */
   closeToTray: boolean;
+  leftMenu: LeftMenuSettings;
   startInVinylMode: boolean;
   queueShowPlayed: boolean;
   showTotalTime: boolean;
@@ -217,4 +225,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   windowScale: 1,
   rememberWindow: true,
   closeToTray: false,
+  leftMenu: { order: [], hidden: ['most-played', 'recently-played', 'never-played', 'history'] },
 };

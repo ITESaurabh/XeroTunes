@@ -7,6 +7,19 @@
 - Added tray icon with playback controls on Windows and Linux.
 - Added Close to tray to Settings > Display and the tray menu.
 - Added resuming the last song where you left off.
+- Added Most Played, Recently Played and Never Played pages.
+- Added Left menu customization to Settings > Display.
+- Added the new pages and Playback History to Left menu customization.
+- Added a preamp to the Equalizer.
+
+### Changed
+
+- Changed Reset in the Equalizer to ask before resetting.
+- Changed Previous to restart the song when it's more than 3 seconds in; press again to go back a song.
+
+### Fixed
+
+- Fixed the Folder Hierarchy count in the left menu counting every folder instead of the top-level ones.
 
 ## [v0.80.0-beta.1]
 

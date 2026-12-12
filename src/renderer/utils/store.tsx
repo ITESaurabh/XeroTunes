@@ -114,6 +114,13 @@ export interface LibraryStats {
   genres: number;
   years: number;
   recentlyAdded: number;
+  mostPlayed: number;
+  recentlyPlayed: number;
+  neverPlayed: number;
+  /** Plays in Playback History, skips left out. */
+  history: number;
+  /** Folder Hierarchy's top level: music folders and connected servers. */
+  rootFolders: number;
 }
 
 export interface AppState {

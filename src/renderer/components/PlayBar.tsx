@@ -124,7 +124,12 @@ import bookmark24Regular from '@iconify/icons-fluent/bookmark-24-regular';
 import bookmark24Filled from '@iconify/icons-fluent/bookmark-24-filled';
 import queue24Regular from '@iconify/icons-fluent/apps-list-24-regular';
 import weatherMoon24Regular from '@iconify/icons-fluent/weather-moon-24-regular';
-import { pastPlayCountPoint, pastScrobblePoint, resumeAt } from '../utils/listenPoints';
+import {
+  pastPlayCountPoint,
+  pastScrobblePoint,
+  previousRestarts,
+  resumeAt,
+} from '../utils/listenPoints';
 import incognito24Regular from '@iconify/icons-fluent/incognito-24-regular';
 import SleepTimerDialog from './SleepTimerDialog';
 import { setPrivateMode, usePrivateMode } from '../utils/privateMode';
@@ -1591,6 +1596,20 @@ export default function PlayBar() {
     navigator.mediaSession.playbackState = paused ? 'paused' : 'playing';
   }, [paused]);
 
+  // Every Previous goes through here: the button, media keys, taskbar, tray and menus.
+  const goPrevious = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || !previousRestarts(audio.currentTime, isLiveRef.current)) {
+      dispatch({ type: 'PREV_TRACK' });
+      return;
+    }
+    audio.currentTime = 0;
+    if (castingRef.current) ipcRenderer.send('cast-control', { action: 'seek', value: 0 });
+    // A fresh listen, as repeat-one starts one, so playing it through counts again.
+    playedCountedRef.current = false;
+    startScrobbleWindow();
+  }, [dispatch, startScrobbleWindow]);
+
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
 
@@ -1598,9 +1617,7 @@ export default function PlayBar() {
     navigator.mediaSession.setActionHandler('pause', () => setPaused(true));
     navigator.mediaSession.setActionHandler('stop', () => setPaused(true));
     navigator.mediaSession.setActionHandler('nexttrack', () => dispatch({ type: 'NEXT_TRACK' }));
-    navigator.mediaSession.setActionHandler('previoustrack', () =>
-      dispatch({ type: 'PREV_TRACK' })
-    );
+    navigator.mediaSession.setActionHandler('previoustrack', goPrevious);
     const applySeek = (target: number) => {
       if (audioRef.current) audioRef.current.currentTime = target;
       if (castingRef.current) ipcRenderer.send('cast-control', { action: 'seek', value: target });
@@ -1637,7 +1654,7 @@ export default function PlayBar() {
         }
       });
     };
-  }, [dispatch, duration]);
+  }, [dispatch, duration, goPrevious]);
   // --- End Media Session API ---
 
   // ── Discord Rich Presence sync ───────────────────────────────────────
@@ -1756,19 +1773,18 @@ export default function PlayBar() {
     // Sent when Tag Manager's preview starts playing.
     const onPause = () => setPaused(true);
     const onNext = () => dispatch({ type: 'NEXT_TRACK' });
-    const onPrev = () => dispatch({ type: 'PREV_TRACK' });
 
     ipcRenderer.on('thumbar-toggle', onToggle);
     ipcRenderer.on('player-pause', onPause);
     ipcRenderer.on('thumbar-next', onNext);
-    ipcRenderer.on('thumbar-prev', onPrev);
+    ipcRenderer.on('thumbar-prev', goPrevious);
     return () => {
       ipcRenderer.removeListener('thumbar-toggle', onToggle);
       ipcRenderer.removeListener('player-pause', onPause);
       ipcRenderer.removeListener('thumbar-next', onNext);
-      ipcRenderer.removeListener('thumbar-prev', onPrev);
+      ipcRenderer.removeListener('thumbar-prev', goPrevious);
     };
-  }, [dispatch]);
+  }, [dispatch, goPrevious]);
   // ── End Thumbnail toolbar sync ───────────────────────────────────────
 
   const smartAvailable = useSmartShuffleEnabled();
@@ -1841,10 +1857,6 @@ export default function PlayBar() {
     [clearLongPress]
   );
 
-  const handlePrevPress = useCallback(() => {
-    dispatch({ type: 'PREV_TRACK' });
-  }, [dispatch]);
-
   const handleNextPress = useCallback(() => {
     dispatch({ type: 'NEXT_TRACK' });
   }, [dispatch]);
@@ -1867,7 +1879,7 @@ export default function PlayBar() {
         longPressFiredRef.current = false;
         longPressTimeout.current = setTimeout(startPrevLongPress, 500);
       },
-      onMouseUp: consumeClick(handlePrevPress),
+      onMouseUp: consumeClick(goPrevious),
       onMouseLeave: () => {
         longPressFiredRef.current = false;
         clearLongPress();
@@ -1876,9 +1888,9 @@ export default function PlayBar() {
         longPressFiredRef.current = false;
         longPressTimeout.current = setTimeout(startPrevLongPress, 500);
       },
-      onTouchEnd: consumeClick(handlePrevPress),
+      onTouchEnd: consumeClick(goPrevious),
     }),
-    [startPrevLongPress, consumeClick, handlePrevPress, clearLongPress]
+    [startPrevLongPress, consumeClick, goPrevious, clearLongPress]
   );
 
   const nextButtonEvents = React.useMemo(

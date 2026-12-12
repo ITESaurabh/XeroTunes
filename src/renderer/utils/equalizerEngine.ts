@@ -33,6 +33,7 @@ interface Graph {
   /** Head of highpass → bass peak → limiter; the last filter feeds it while bass is up. */
   bassIn: BiquadFilterNode;
   bass: BiquadFilterNode;
+  limiter: DynamicsCompressorNode;
 }
 
 interface Deck {
@@ -95,7 +96,7 @@ function build(): Graph {
   bassIn.connect(bass).connect(limiter).connect(ctx.destination);
 
   sinkOrDefault(ctx, sinkId);
-  return { ctx, bus, input, filters, bassIn, bass };
+  return { ctx, bus, input, filters, bassIn, bass, limiter };
 }
 
 function wire(audio: HTMLAudioElement): Deck {
@@ -141,7 +142,7 @@ function sleepWhenIdle(ctx: AudioContext): void {
 
 function route(eq: EqualizerSettings | null): void {
   if (!graph) return;
-  const { ctx, bus, input, filters, bassIn, bass } = graph;
+  const { ctx, bus, input, filters, bassIn, bass, limiter } = graph;
   bus.disconnect();
   if (!eq?.enabled) {
     // Off is a straight wire, not ten filters at 0 dB.
@@ -156,13 +157,17 @@ function route(eq: EqualizerSettings | null): void {
   // neighbouring boosts sum past any one of them. Above Nyquist there's nothing to measure.
   const audible = CURVE_FREQS.filter(f => f < ctx.sampleRate / 2);
   const peak = Math.max(0, ...responseDb(gains, audible, ctx.sampleRate));
-  input.gain.value = 10 ** (-peak / 20);
+  const preamp = Number.isFinite(eq.preamp) ? eq.preamp : 0;
+  input.gain.value = 10 ** ((preamp - peak) / 20);
   // At 0 the stage leaves the chain, so its highpass and limiter don't colour plain EQ.
   const tail = filters[filters.length - 1];
   tail.disconnect();
   if (eq.bass > 0) {
     bass.gain.value = eq.bass;
     tail.connect(bassIn);
+  } else if (preamp > peak) {
+    // A net boost can pass full scale; the limiter squashes it instead of clipping.
+    tail.connect(limiter);
   } else {
     tail.connect(ctx.destination);
   }

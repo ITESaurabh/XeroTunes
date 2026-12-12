@@ -11,6 +11,9 @@ export const pastPlayCountPoint = (pos: number, duration: number): boolean => po
 export const pastScrobblePoint = (pos: number, duration: number): boolean =>
   duration > 30 && pos >= Math.min(duration / 2, 240);
 
+/** Radio can't rewind, so it always goes back a song. */
+export const previousRestarts = (pos: number, live: boolean): boolean => !live && pos > 3;
+
 /** Seconds to open the restored song at, or null to start it from the top. */
 export function resumeAt(
   saved: SavedPosition | null,

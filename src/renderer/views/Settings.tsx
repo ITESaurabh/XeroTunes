@@ -44,6 +44,7 @@ import syncIcon from '@iconify/icons-fluent/arrow-sync-24-regular';
 import zoomIcon from '@iconify/icons-fluent/zoom-in-24-regular';
 import windowIcon from '@iconify/icons-fluent/window-24-regular';
 import closeWindowIcon from '@iconify/icons-fluent/dismiss-square-24-regular';
+import leftMenuIcon from '@iconify/icons-fluent/panel-left-24-regular';
 import accessibilityIcon from '@iconify/icons-fluent/accessibility-24-regular';
 import FloatingScrollbar from '../components/FloatingScrollbar';
 import streamIcon from '@iconify/icons-fluent/live-24-regular';
@@ -86,6 +87,7 @@ import { store } from '../utils/store';
 import { motion, useReducedMotion } from 'motion/react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import TransitionsPage from './settings/TransitionsPage';
+import LeftMenuPage from './settings/LeftMenuPage';
 import PlaybackPage from './settings/PlaybackPage';
 import { SettingsGroup, SettingsNavCard, SettingsSubRow } from './settings/SettingsList';
 import { SETTINGS_PAGES, type SettingsPageId } from './settings/settingsTree';
@@ -201,7 +203,7 @@ type SubpageId = SettingsPageId;
 /** Pages with a component of their own. The rest are sections of this file, in `sectionPages`. */
 const PAGE_COMPONENTS: Partial<
   Record<SubpageId, React.ComponentType<{ open: (_id: SubpageId) => void }>>
-> = { playback: PlaybackPage, transitions: TransitionsPage };
+> = { playback: PlaybackPage, transitions: TransitionsPage, leftmenu: LeftMenuPage };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_LABELS: Record<number, string> = {
   30: '1 month',
@@ -218,6 +220,7 @@ const PAGE_ICONS: Record<SubpageId, IconifyIcon> = {
   appearance: colorIcon,
   smart: sparkleIcon,
   display: desktopIcon,
+  leftmenu: leftMenuIcon,
   streams: streamIcon,
   artists: artistIcon,
   notifications: alertIcon,
@@ -1707,6 +1710,12 @@ const Settings: React.FC = () => {
             }}
           />
         </ListItem>
+        <SettingsNavCard
+          icon={leftMenuIcon}
+          title={SETTINGS_PAGES.leftmenu.title}
+          description={SETTINGS_PAGES.leftmenu.summary}
+          onClick={() => openSubpage('leftmenu')}
+        />
       </List>
     ),
     streams: () => (

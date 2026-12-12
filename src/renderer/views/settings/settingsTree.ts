@@ -11,6 +11,7 @@ export type SettingsPageId =
   | 'appearance'
   | 'smart'
   | 'display'
+  | 'leftmenu'
   | 'streams'
   | 'artists'
   | 'notifications'
@@ -88,7 +89,8 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
   },
   display: {
     title: 'Display',
-    summary: 'Start in Vinyl Mode, last screen, close to tray, window scaling, scrollbars',
+    summary:
+      'Start in Vinyl Mode, last screen, close to tray, window scaling, scrollbars, left menu',
     settings: [
       'Start in Vinyl Mode',
       'Open on the last screen',
@@ -96,6 +98,12 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
       'Window Scaling',
       'Always show scrollbars',
     ],
+  },
+  leftmenu: {
+    title: 'Left menu customization',
+    summary: 'Add, remove and reorder the left menu items',
+    parent: 'display',
+    settings: ['Restore defaults'],
   },
   artists: {
     title: 'Artist Name Handling',

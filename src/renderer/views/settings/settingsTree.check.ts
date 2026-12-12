@@ -8,6 +8,7 @@ const SOURCES = [
   'src/renderer/views/Settings.tsx',
   'src/renderer/views/settings/PlaybackPage.tsx',
   'src/renderer/views/settings/TransitionsPage.tsx',
+  'src/renderer/views/settings/LeftMenuPage.tsx',
   'src/renderer/views/settings/OnlineTagsSettings.tsx',
   'src/renderer/components/MusicSourcesSection.tsx',
   // Scrobbling's rows are named by the provider labels here.
