@@ -87,7 +87,6 @@ const XTSwitch = styled((props: SwitchProps) => <Switch disableRipple {...props}
       borderRadius: 16,
       border: `2px solid ${alpha(theme.palette.text.primary, 0.3)}`,
       backgroundColor: theme.palette.surfaces.glass,
-      backdropFilter: 'blur(10px) saturate(1.5)',
       boxShadow: 'inset 0 1px 0 rgba(255,255,255,.1), inset 0 -1px 2px rgba(0,0,0,.15)',
       opacity: 1,
       transition: theme.transitions.create(['background-color', 'border-color', 'box-shadow'], {
