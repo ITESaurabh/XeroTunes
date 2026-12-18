@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Changed default track icon on Windows file exporer when set xerotunes to the default music app.
+
 ## [v0.85.1-beta.1]
 
 ### Fixed

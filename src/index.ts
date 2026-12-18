@@ -89,6 +89,8 @@ function handleSquirrelEvent(): boolean {
   const capabilitiesRoot = `HKCU\\Software\\${IDENTITY.menuKey}\\Capabilities`;
   const iconPath = path.join(path.dirname(exePath), 'resources', 'XeroTunesLogo.ico');
   const icon = fs.existsSync(iconPath) ? iconPath : exePath;
+  const fileIconPath = path.join(path.dirname(exePath), 'resources', 'defaultAA.ico');
+  const fileIcon = fs.existsSync(fileIconPath) ? fileIconPath : icon;
 
   switch (squirrelEvent) {
     case '--squirrel-install':
@@ -114,7 +116,7 @@ function handleSquirrelEvent(): boolean {
       // without stealing the current default handler.
       regWrite(progIdRoot, null, `${IDENTITY.productName} Audio File`);
       regWrite(progIdRoot, 'FriendlyTypeName', `${IDENTITY.productName} Audio File`);
-      regWrite(`${progIdRoot}\\DefaultIcon`, null, icon);
+      regWrite(`${progIdRoot}\\DefaultIcon`, null, fileIcon);
       regWrite(`${progIdRoot}\\shell\\open\\command`, null, `"${exePath}" "%1"`);
 
       // Register the ProgID as an opener for each extension, and declare the
