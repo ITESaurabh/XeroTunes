@@ -29,6 +29,7 @@ import TagEditorDialog, { EditableTrack } from '../components/TagEditorDialog';
 import { useIpc } from '../state/ipc';
 import { store, Track } from '../utils/store';
 import { QUERY_KEYS } from '../constants/queryKeys';
+import { useLeaveWhenEmpty } from '../utils/useLeaveWhenEmpty';
 import { useScrollHidePlayerBar } from '../utils/useScrollHidePlayerBar';
 import { useScrollRestoration } from '../utils/useScrollRestoration';
 import { artPlaceholderSx, detailBannerBg } from '../styles/listSx';
@@ -94,6 +95,7 @@ const GenreDetail: React.FC = () => {
   const {
     data: allSongs = [] as Track[],
     isLoading,
+    isSuccess,
     error,
   } = useQuery({
     queryKey: [QUERY_KEYS.GENRE_SONGS, genreId],
@@ -101,6 +103,7 @@ const GenreDetail: React.FC = () => {
       invokeEventToMainProcess('get-genre-songs', { genreId: Number(genreId) }) as Promise<Track[]>,
     enabled: !!genreId,
   });
+  useLeaveWhenEmpty(isSuccess && allSongs.length === 0, '/main_window/genres');
 
   const listRef = React.useRef<LibraryTableHandle | null>(null);
   const { rows: songs, view } = useLibraryTable(allSongs, columns);

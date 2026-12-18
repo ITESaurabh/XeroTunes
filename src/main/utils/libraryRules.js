@@ -140,10 +140,38 @@ function readFolders(folders, supportedFileTypes) {
   return { online, offline };
 }
 
+/** Whole milliseconds, so a stored value compares equal. */
+function fileMtime(filePath) {
+  try {
+    return Math.trunc(fs.statSync(filePath).mtimeMs);
+  } catch {
+    return null;
+  }
+}
+
+// A row from before FileMtime existed is re-read only if its file changed after it was added.
+// ponytail: a tagger set to keep the modified date hides its edit; Full Rescan still reads it.
+function changedOnDisk(tracks, mtimeOf) {
+  const reread = [];
+  const stamp = [];
+  for (const track of tracks) {
+    const mtime = mtimeOf(track.Uri);
+    if (mtime == null || mtime === track.FileMtime) continue;
+    if (track.FileMtime != null || (track.DateAdded != null && mtime > track.DateAdded)) {
+      reread.push(track);
+    } else {
+      stamp.push({ id: track.Id, mtime });
+    }
+  }
+  return { reread, stamp };
+}
+
 module.exports = {
   SUPPORTED_EXTENSIONS,
   applyLibrarySettings,
   splitArtists,
   isUnderAnyRoot,
   readFolders,
+  fileMtime,
+  changedOnDisk,
 };

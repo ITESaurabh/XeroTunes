@@ -13,6 +13,7 @@ import mainIpcs, {
 import { SUPPORTED_EXTENSIONS } from './main/utils/libraryRules';
 import qualityWorkerIpcs from './main/utils/qualityWorker';
 import { registerTagManagerIpc } from './main/ipc/tagManager';
+import { registerHelpIpc } from './main/ipc/help';
 import { installAppMenu } from './main/utils/appMenu';
 import { initUpdater } from './main/modules/Updater';
 import { OS_WINDOWS } from './config/constants';
@@ -25,6 +26,7 @@ declare const MINI_PLAYER_WEBPACK_ENTRY: string;
 declare const OVERLAY_WEBPACK_ENTRY: string;
 declare const QUALITY_WORKER_WEBPACK_ENTRY: string;
 declare const TAG_MANAGER_WEBPACK_ENTRY: string;
+declare const HELP_WEBPACK_ENTRY: string;
 
 const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.aac', '.flac', '.webm', '.m4a'];
 
@@ -465,6 +467,7 @@ function createWindow() {
     mainIpcs(mainWin, OVERLAY_WEBPACK_ENTRY);
     qualityWorkerIpcs(mainWin, QUALITY_WORKER_WEBPACK_ENTRY);
     registerTagManagerIpc(mainWin, TAG_MANAGER_WEBPACK_ENTRY);
+    registerHelpIpc(mainWin, HELP_WEBPACK_ENTRY);
     mainWin
       .loadURL(MAIN_WINDOW_WEBPACK_ENTRY)
       .catch(err => console.error('[main-window] Load failed:', err));

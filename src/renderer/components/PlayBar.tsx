@@ -160,6 +160,7 @@ import Marquee from './Marquee';
 import PlaybackProgress from './PlaybackProgress';
 import LyricsPanel from './LyricsPanel';
 import { useTrackLyrics } from '../utils/useTrackLyrics';
+import { useKeyboardShortcuts, type KeyboardShortcut } from '../utils/useKeyboardShortcuts';
 
 // ── Styled primitives ──────────────────────────────────────────────────────
 
@@ -930,9 +931,7 @@ export default function PlayBar() {
     }
   }, []);
 
-  const handleVolumeWheel = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const delta = event.deltaY < 0 ? 1 : -1;
+  const stepVolume = useCallback((delta: number) => {
     setVolume(prev => {
       const next = Math.max(0, Math.min(100, prev + delta));
       persistVolumeRef.current(next);
@@ -945,6 +944,14 @@ export default function PlayBar() {
       return next;
     });
   }, []);
+
+  const handleVolumeWheel = useCallback(
+    (event: React.WheelEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      stepVolume(event.deltaY < 0 ? 1 : -1);
+    },
+    [stepVolume]
+  );
 
   const handleMuteClick = useCallback(() => {
     setMuteVolume(prev => {
@@ -1953,8 +1960,8 @@ export default function PlayBar() {
   }, [trackId, canFavourite, streamHistory]);
 
   const handleToggleFavourite = useCallback(
-    async (e: React.MouseEvent) => {
-      e.stopPropagation();
+    async (e?: React.MouseEvent) => {
+      e?.stopPropagation();
       if (!canFavourite) return;
       if (streamHistory) {
         const next = !streamHistory.saved;
@@ -2039,6 +2046,79 @@ export default function PlayBar() {
     [dispatch]
   );
   const togglePlay = useCallback(() => setPaused(prev => !prev), []);
+
+  // ── Keyboard ───────────────────────────────────────────────────────────────
+  const seekTo = useCallback(
+    (seconds: number) => {
+      const audio = audioRef.current;
+      if (!audio || isLiveRef.current || !(duration > 0)) return;
+      const t = Math.max(0, Math.min(duration, seconds));
+      audio.currentTime = t;
+      handleSeekCommit(t);
+    },
+    [duration, handleSeekCommit]
+  );
+  const hasTrack = !!state.track;
+  const queueLength = state.queue.length;
+  const playerBarVisible = state.isPlayerBarVisible;
+  const shortcuts = useMemo<KeyboardShortcut[]>(() => {
+    if (!hasTrack) return [];
+    const seekBy = (seconds: number) => seekTo((audioRef.current?.currentTime ?? 0) + seconds);
+    const keys: KeyboardShortcut[] = [
+      { key: ' ', action: togglePlay },
+      { key: 'ArrowRight', ctrl: true, action: () => dispatch({ type: 'NEXT_TRACK' }) },
+      { key: 'ArrowLeft', ctrl: true, action: goPrevious },
+      { key: 'ArrowRight', shift: true, action: () => seekBy(5) },
+      { key: 'ArrowLeft', shift: true, action: () => seekBy(-5) },
+      { key: 'ArrowUp', ctrl: true, action: () => stepVolume(5) },
+      { key: 'ArrowDown', ctrl: true, action: () => stepVolume(-5) },
+      { key: 'm', action: handleMuteClick },
+      { key: 'f', action: () => void handleToggleFavourite() },
+      {
+        key: 'q',
+        action: () => {
+          if (queueLength > 0) handleQueueClick();
+        },
+      },
+      ...Array.from({ length: 10 }, (_, n) => ({
+        key: String(n),
+        action: () => seekTo((duration * n) / 10),
+      })),
+    ];
+    if (!isLive) {
+      keys.push(
+        { key: 's', action: handleShuffle },
+        { key: 'r', action: handleRepeat },
+        {
+          key: 'l',
+          action: () => {
+            // The panel lives in the bar, so it would open out of sight.
+            if (!playerBarVisible) dispatch({ type: 'SET_PLAYER_BAR_VISIBLE', payload: true });
+            handleLyricsToggle();
+          },
+        }
+      );
+    }
+    return keys.map(k => ({ ...k, yieldToFocus: true }));
+  }, [
+    hasTrack,
+    isLive,
+    duration,
+    queueLength,
+    playerBarVisible,
+    dispatch,
+    seekTo,
+    togglePlay,
+    goPrevious,
+    stepVolume,
+    handleMuteClick,
+    handleToggleFavourite,
+    handleQueueClick,
+    handleShuffle,
+    handleRepeat,
+    handleLyricsToggle,
+  ]);
+  useKeyboardShortcuts(shortcuts);
 
   // ── Cast orchestration ─────────────────────────────────────────────────────
   // The device reports position ~1×/sec; these anchor a wall-clock interpolation

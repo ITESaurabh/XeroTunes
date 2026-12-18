@@ -18,6 +18,7 @@ import { app, BrowserWindow, Menu, shell } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import { DISCORD_URL, REPO_URL, SITE_URL } from '../../config/constants';
 import { manualCheck } from '../modules/Updater';
+import { openHelp } from '../ipc/help';
 
 /** Resolved late: a menu item can be clicked while the window is hidden or gone. */
 type WinGetter = () => BrowserWindow | null;
@@ -131,6 +132,8 @@ function template(getWin: WinGetter): MenuItemConstructorOptions[] {
     {
       role: 'help',
       submenu: [
+        { label: `${app.name} Help`, accelerator: 'F1', click: () => openHelp() },
+        { type: 'separator' },
         { label: `${app.name} Website`, click: () => void shell.openExternal(SITE_URL) },
         { label: `${app.name} on GitHub`, click: () => void shell.openExternal(REPO_URL) },
         { label: 'Discord (Support)', click: () => void shell.openExternal(DISCORD_URL) },

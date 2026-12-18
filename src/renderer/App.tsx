@@ -15,6 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { QUERY_KEYS } from './constants/queryKeys';
 import { useKeyboardShortcuts, SHORTCUTS } from './utils/useKeyboardShortcuts';
 import { useMenuCommands } from './utils/useMenuCommands';
+import { confirmNavigation } from './utils/navGuard';
 import { APP_DISPLAY_NAME } from '../config/constants';
 import { CHANNEL } from '../config/channel';
 import ChangelogDialog from './components/ChangelogDialog';
@@ -206,12 +207,33 @@ const App = () => {
       .catch(() => undefined);
   }, []);
 
+  // Mirrors the title bar's back button, which stops at the first screen.
+  const goHistory = useCallback(
+    async (delta: -1 | 1) => {
+      if (delta < 0 && !((window.history.state?.idx ?? 0) > 0)) return;
+      if (await confirmNavigation()) navigate(delta);
+    },
+    [navigate]
+  );
+
+  useEffect(() => {
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      void goHistory(e.button === 3 ? -1 : 1);
+    };
+    window.addEventListener('mouseup', onMouseUp);
+    return () => window.removeEventListener('mouseup', onMouseUp);
+  }, [goHistory]);
+
+  const toggleSearch = () =>
+    dispatch({ type: 'SET_SEARCH_ENABLED', payload: !state.searchEnabled });
   useKeyboardShortcuts(
     [
-      {
-        ...SHORTCUTS.SEARCH,
-        action: () => dispatch({ type: 'SET_SEARCH_ENABLED', payload: !state.searchEnabled }),
-      },
+      { ...SHORTCUTS.SEARCH, action: toggleSearch },
+      { key: 'f', ctrl: true, action: toggleSearch },
+      { key: 'ArrowLeft', alt: true, yieldToFocus: true, action: () => void goHistory(-1) },
+      { key: 'ArrowRight', alt: true, yieldToFocus: true, action: () => void goHistory(1) },
     ],
     { dispatch }
   );

@@ -74,6 +74,7 @@ import { registerMoodIpc, resetRecommendationData } from '../ipc/mood';
 import { registerBackupIpc } from './backup';
 import { registerSourceIpc } from '../ipc/sources';
 import { registerPowerIpc } from '../ipc/power';
+import { openHelp } from '../ipc/help';
 import { registerHistoryIpc } from '../ipc/history';
 import { registerLyricsIpc } from '../ipc/lyrics';
 import { registerTagLookupIpc } from '../ipc/tagLookup';
@@ -1679,6 +1680,11 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       mainWin.webContents.openDevTools();
       event.preventDefault();
     }
+    // Here rather than in the renderer, so F1 works while a text field or dialog has focus.
+    if (input.key === 'F1' && input.type === 'keyDown') {
+      openHelp();
+      event.preventDefault();
+    }
     // macOS has the system Ctrl+Cmd+F and the View menu item instead.
     if (process.platform !== 'darwin' && input.key === 'F11' && input.type === 'keyDown') {
       mainWin.setFullScreen(!mainWin.isFullScreen());
@@ -2013,6 +2019,10 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   }
   if (!existingCols.includes('RawAlbumArtist')) {
     db.prepare('ALTER TABLE Track ADD COLUMN RawAlbumArtist TEXT').run();
+  }
+  // The file's modified time at its last read, so Rescan Media can tell an edited file.
+  if (!existingCols.includes('FileMtime')) {
+    db.prepare('ALTER TABLE Track ADD COLUMN FileMtime INTEGER').run();
   }
   const existingArtistCols = (db.pragma('table_info(Artist)') as { name: string }[]).map(
     c => c.name

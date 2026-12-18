@@ -211,6 +211,11 @@ const config: ForgeConfig = {
             name: 'tag_manager',
           },
           {
+            html: './src/help.html',
+            js: './src/help_renderer.ts',
+            name: 'help',
+          },
+          {
             html: './src/overlay.html',
             js: './src/overlay_renderer.ts',
             name: 'overlay',

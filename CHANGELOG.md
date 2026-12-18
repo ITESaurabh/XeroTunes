@@ -1,10 +1,21 @@
 # Changelog
 
-## [Unreleased]
+## [0.90.0-beta.1]
+
+### Added
+
+- Added keyboard shortcuts.
+- Added a Help window that explains XeroTunes' features and lists the keyboard shortcuts. Open it with F1, or Help in Settings → About.
 
 ### Changed
 
-- Changed default track icon on Windows file exporer when set xerotunes to the default music app.
+- Changed default track icon on Windows file explorer when set xerotunes to the default music app.
+
+### Fixed
+
+- Fixed tag saving failing on some MP3s.
+- Fixed Rescan Media missing tags changed outside XeroTunes.
+- Fixed an emptied album, artist, genre or year page staying open after a tag edit.
 
 ## [v0.85.1-beta.1]
 

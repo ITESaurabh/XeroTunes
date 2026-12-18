@@ -525,9 +525,7 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
         return;
       }
       if (res.reindexed === false) {
-        setError(
-          'Tags were written, but the library is busy scanning — covers may look stale until it finishes.'
-        );
+        setError('Tags were written. The library was busy and will show them after its next scan.');
         setSaving(false);
         return;
       }

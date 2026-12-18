@@ -2493,6 +2493,14 @@ const Settings: React.FC = () => {
                         size="small"
                         variant="outlined"
                         color="inherit"
+                        onClick={() => sendEventToMainProcess('open-help')}
+                      >
+                        Help
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="inherit"
                         onClick={() =>
                           appInfo?.repo &&
                           sendEventToMainProcess('open-external', { url: appInfo.repo })

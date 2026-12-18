@@ -12,6 +12,7 @@ const {
   applyLibrarySettings,
   isUnderAnyRoot,
   readFolders,
+  changedOnDisk,
 } = require('./libraryRules');
 
 function withRules(separators, exceptions, fn) {
@@ -119,5 +120,29 @@ assert.deepStrictEqual(online.get(at('empty')), []);
 assert.deepStrictEqual(online.get(at('art')), []);
 assert.deepStrictEqual(offline, [at('unplugged')]);
 fs.rmSync(tmp, { recursive: true, force: true });
+
+// A quick scan re-reads a known file only when its modified time moved since the last read.
+{
+  const disk = { 'a.mp3': 500, 'b.mp3': 900, 'c.mp3': 900, 'd.mp3': 100, 'e.mp3': 900 };
+  const { reread, stamp } = changedOnDisk(
+    [
+      { Id: 1, Uri: 'a.mp3', FileMtime: 500, DateAdded: 50 }, // unchanged
+      { Id: 2, Uri: 'b.mp3', FileMtime: 500, DateAdded: 50 }, // edited since the last read
+      { Id: 3, Uri: 'c.mp3', FileMtime: null, DateAdded: 200 }, // edited after it was added
+      { Id: 4, Uri: 'd.mp3', FileMtime: null, DateAdded: 200 }, // untouched since it was added
+      { Id: 5, Uri: 'e.mp3', FileMtime: null, DateAdded: null }, // no way to tell
+      { Id: 6, Uri: 'gone.mp3', FileMtime: 500, DateAdded: 50 }, // deleted: the removal pass's job
+    ],
+    uri => disk[uri] ?? null
+  );
+  assert.deepStrictEqual(
+    reread.map(t => t.Id),
+    [2, 3]
+  );
+  assert.deepStrictEqual(stamp, [
+    { id: 4, mtime: 100 },
+    { id: 5, mtime: 900 },
+  ]);
+}
 
 console.log('library rules: all checks passed');

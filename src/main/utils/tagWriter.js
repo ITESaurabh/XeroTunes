@@ -8,6 +8,7 @@ const fs = require('fs');
 const {
   ByteVector,
   File: TagFile,
+  Id3v2FrameClassType,
   Id3v2FrameIdentifiers,
   Picture,
   PictureType,
@@ -23,9 +24,18 @@ const {
 // looks like the switch for this and is not: it also applies to *parsing*, so an
 // existing 2.4 tag gets misread and every frame from the mismatch on, APIC
 // included, is silently dropped.
+//
+// taglib's 2.4 to 2.3 conversion reads TDRC's first value without checking it exists,
+// and some taggers write TDRC with no text, so empty ones are removed first.
 function renderAsId3v23(file) {
   if (file.tagTypes & TagTypes.Id3v2) {
-    file.getTag(TagTypes.Id3v2, false).version = 3;
+    const tag = file.getTag(TagTypes.Id3v2, false);
+    const dates = tag.getFramesByIdentifier(
+      Id3v2FrameClassType.TextInformationFrame,
+      Id3v2FrameIdentifiers.TDRC
+    );
+    for (const frame of dates) if (!frame.text.length) tag.removeFrame(frame);
+    tag.version = 3;
   }
 }
 

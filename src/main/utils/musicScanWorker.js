@@ -8,6 +8,8 @@ const {
   splitArtists,
   isUnderAnyRoot,
   readFolders,
+  fileMtime,
+  changedOnDisk,
 } = require('./libraryRules');
 const { HASH_PREFIX, fileHash: getFileHash } = require('./audioHash');
 const { capCover } = require('./coverArt');
@@ -211,8 +213,8 @@ async function insertTrack(db, config, filePath, musicInfo, fileHash) {
 
   const trackInfo = db
     .prepare(
-      `INSERT INTO Track (Uri, Extension, Title, ArtistId, AlbumId, GenreId, TrackNumber, Year, AlbumArt, FileHash, Duration, BitRate, SampleRate, Channels, DiscNumber, ReleaseYear, DateAdded, Version, FolderPath, RawArtist, RawAlbumArtist)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO Track (Uri, Extension, Title, ArtistId, AlbumId, GenreId, TrackNumber, Year, AlbumArt, FileHash, Duration, BitRate, SampleRate, Channels, DiscNumber, ReleaseYear, DateAdded, Version, FolderPath, RawArtist, RawAlbumArtist, FileMtime)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       filePath,
@@ -235,7 +237,8 @@ async function insertTrack(db, config, filePath, musicInfo, fileHash) {
       1,
       folderpath,
       rawTagJson(musicInfo.tags.artist),
-      rawTagJson(musicInfo.tags.albumArtist)
+      rawTagJson(musicInfo.tags.albumArtist),
+      fileMtime(filePath)
     );
 
   const trackId = trackInfo.lastInsertRowid;
@@ -297,7 +300,7 @@ async function updateTrack(db, config, filePath, musicInfo, fileHash, trackId) {
   // DateAdded is deliberately not touched: it is when the track entered the
   // library, not when it was last read, and Recently Added sorts on it.
   db.prepare(
-    `UPDATE Track SET Extension = ?, Title = ?, ArtistId = ?, AlbumId = ?, GenreId = ?, TrackNumber = ?, Year = ?, AlbumArt = ?, FileHash = ?, Duration = ?, BitRate = ?, SampleRate = ?, Channels = ?, DiscNumber = ?, ReleaseYear = ?, Version = ?, FolderPath = ?, RawArtist = ?, RawAlbumArtist = ? WHERE Id = ?`
+    `UPDATE Track SET Extension = ?, Title = ?, ArtistId = ?, AlbumId = ?, GenreId = ?, TrackNumber = ?, Year = ?, AlbumArt = ?, FileHash = ?, Duration = ?, BitRate = ?, SampleRate = ?, Channels = ?, DiscNumber = ?, ReleaseYear = ?, Version = ?, FolderPath = ?, RawArtist = ?, RawAlbumArtist = ?, FileMtime = ? WHERE Id = ?`
   ).run(
     musicInfo.fileInfo.fileExt,
     trackTitle,
@@ -318,6 +321,7 @@ async function updateTrack(db, config, filePath, musicInfo, fileHash, trackId) {
     folderpath,
     rawTagJson(musicInfo.tags.artist),
     rawTagJson(musicInfo.tags.albumArtist),
+    fileMtime(filePath),
     trackId
   );
 
@@ -325,7 +329,7 @@ async function updateTrack(db, config, filePath, musicInfo, fileHash, trackId) {
 }
 
 // ─── Basic (optimistic) scan ─────────────────────────────────────────────────
-// Only processes files that are NOT already tracked. Cheap deletion check via
+// Reads new files and known files whose modified time moved. Cheap deletion check via
 // fs.existsSync so it never reads/hashes unchanged files, apart from a one-off
 // rehash when HASH_PREFIX changes.
 
@@ -333,7 +337,7 @@ async function runBasicScan(db, folders, config, supportedFileTypes) {
   // Deliberately includes rows from remote sources: a downloaded remote track
   // keeps its SourceId but points at a real file, so it must count as known or a
   // scan would index it twice.
-  const knownTracks = db.prepare('SELECT Id, Uri, SourceId FROM Track').all();
+  const knownTracks = db.prepare('SELECT Id, Uri, SourceId, FileMtime, DateAdded FROM Track').all();
   const knownUriSet = new Set(knownTracks.map(t => t.Uri));
   const ignored = ignoredUriSet(db);
 
@@ -352,7 +356,15 @@ async function runBasicScan(db, folders, config, supportedFileTypes) {
     .prepare('SELECT Id, Uri FROM Track WHERE FileHash IS NOT NULL AND FileHash NOT LIKE ?')
     .all(`${HASH_PREFIX}%`);
 
-  const total = newFiles.length + staleHashes.length;
+  // Tags edited in another app, or by a tag edit whose re-index found a scan running.
+  const { reread, stamp } = changedOnDisk(
+    knownTracks.filter(t => t.SourceId == null && !ignored.has(t.Uri)),
+    fileMtime
+  );
+  const setMtime = db.prepare('UPDATE Track SET FileMtime = ? WHERE Id = ?');
+  db.transaction(() => stamp.forEach(s => setMtime.run(s.mtime, s.id)))();
+
+  const total = newFiles.length + staleHashes.length + reread.length;
   let scanned = 0;
   let processed = 0;
   process.parentPort.postMessage({ type: 'progress', scanned: 0, total });
@@ -363,6 +375,24 @@ async function runBasicScan(db, folders, config, supportedFileTypes) {
       if (fs.existsSync(track.Uri)) setHash.run(await getFileHash(track.Uri), track.Id);
     } catch (err) {
       console.error('[basic-scan] Rehash error:', track.Uri, err?.message || err);
+    }
+    processed++;
+    process.parentPort.postMessage({ type: 'progress', scanned, total, processed });
+  }
+
+  for (const track of reread) {
+    try {
+      const fileHash = await getFileHash(track.Uri);
+      const musicInfo = await parseMusicWorker(track.Uri);
+      await updateTrack(db, config, track.Uri, musicInfo, fileHash, track.Id);
+      scanned++;
+    } catch (err) {
+      console.error('[basic-scan] Update error:', track.Uri, err?.message || err);
+      process.parentPort.postMessage({
+        type: 'file-error',
+        file: track.Uri,
+        error: String(err?.message || err),
+      });
     }
     processed++;
     process.parentPort.postMessage({ type: 'progress', scanned, total, processed });
@@ -404,7 +434,9 @@ async function runBasicScan(db, folders, config, supportedFileTypes) {
   // Always runs; it also clears orphan art files left behind by older scans.
   cleanupOrphans(db, config);
 
-  console.log(`[basic-scan] Done. Inserted ${scanned} new track(s), removed ${removed}.`);
+  console.log(
+    `[basic-scan] Done. Read ${scanned} new or changed track(s) (${reread.length} changed), removed ${removed}.`
+  );
   return { scanned, removed };
 }
 

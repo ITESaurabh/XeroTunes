@@ -4,6 +4,7 @@ import { POWER_ACTIONS, powerCommand } from '../utils/powerCommand';
 
 export function registerPowerIpc(mainWin: BrowserWindow): void {
   ipcMain.on('sleep-timer-quit', () => app.quit());
+  ipcMain.on('quit-app', () => app.quit());
 
   // The countdown before sleep, sign out or shutdown has to be seen to be cancelled.
   ipcMain.on('sleep-timer-show-window', () => {

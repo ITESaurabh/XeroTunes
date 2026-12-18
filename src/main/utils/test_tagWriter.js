@@ -253,6 +253,15 @@ async function main() {
   assert.ok(riff.riffOk);
   assert.strictEqual((await parseFile(wav)).common.album, 'Album B');
 
+  // A 2.4 tag with an empty TDRC frame used to fail the save with "reading 'substring'".
+  const emptyDate = path.join(dir, 'empty-date.mp3');
+  makeSilentMp3(emptyDate);
+  const tdrc = Buffer.from([...Buffer.from('TDRC'), 0, 0, 0, 1, 0, 0, 0]);
+  const id3 = Buffer.from([...Buffer.from('ID3'), 4, 0, 0, 0, 0, 0, tdrc.length]);
+  fs.writeFileSync(emptyDate, Buffer.concat([id3, tdrc, fs.readFileSync(emptyDate)]));
+  writeTags(emptyDate, { albumArtists: ['Test Artist'] });
+  assert.deepStrictEqual((await parseFile(emptyDate)).common.albumartist, 'Test Artist');
+
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('tagWriter: all assertions passed');
 }

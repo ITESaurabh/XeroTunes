@@ -29,6 +29,7 @@ import TagEditorDialog, { EditableTrack } from '../components/TagEditorDialog';
 import { useIpc } from '../state/ipc';
 import { store, Track } from '../utils/store';
 import { QUERY_KEYS } from '../constants/queryKeys';
+import { useLeaveWhenEmpty } from '../utils/useLeaveWhenEmpty';
 import { useScrollHidePlayerBar } from '../utils/useScrollHidePlayerBar';
 import { useScrollRestoration } from '../utils/useScrollRestoration';
 import { artPlaceholderSx, detailBannerBg } from '../styles/listSx';
@@ -93,12 +94,14 @@ const YearDetail: React.FC = () => {
   const {
     data: allSongs = [] as Track[],
     isLoading,
+    isSuccess,
     error,
   } = useQuery({
     queryKey: [QUERY_KEYS.YEAR_SONGS, year],
     queryFn: () => invokeEventToMainProcess('get-year-songs', { year }) as Promise<Track[]>,
     enabled: !!year,
   });
+  useLeaveWhenEmpty(isSuccess && allSongs.length === 0, '/main_window/years');
 
   const listRef = React.useRef<LibraryTableHandle | null>(null);
   const { rows: songs, view } = useLibraryTable(allSongs, columns);

@@ -5,6 +5,7 @@ import db from '../db';
 import { IDENTITY } from '../../config/channel';
 import { isTaggable } from '../../config/constants';
 import { guardClose } from '../utils/closeGuard';
+import { openHelp } from './help';
 import type { TagFields } from '../utils/tagWriter';
 
 // 1280 × 680 still fits both steps; smaller only when the screen itself is.
@@ -125,6 +126,10 @@ export function registerTagManagerIpc(mainWin: BrowserWindow, entry: string) {
         input.key === 'F12'
       ) {
         tm.webContents.openDevTools();
+        event.preventDefault();
+      }
+      if (input.key === 'F1' && input.type === 'keyDown') {
+        openHelp();
         event.preventDefault();
       }
     });

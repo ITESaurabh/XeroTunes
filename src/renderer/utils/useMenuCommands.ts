@@ -1,16 +1,18 @@
 /**
- * Runs the actions the macOS menu asks for, using the same calls the equivalent
+ * Runs the actions the macOS menu asks for (and, on Windows and Linux, the same
+ * accelerators pressed in the window), using the same calls the equivalent
  * button makes so the two cannot drift apart. Playback is absent on purpose:
  * those items reuse the `thumbar-*` channels PlayBar already listens on.
  */
 
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { ipcRenderer } from 'electron';
 import { useNavigate } from 'react-router';
 import { useIpc } from '../state/ipc';
 import { useConfirm } from './useConfirm';
 import { getWindowScale, setWindowScale } from './LocStoreUtil';
 import { WINDOW_SCALE_OPTIONS } from '../../config/app_settings';
+import { IS_MAC, useKeyboardShortcuts, type KeyboardShortcut } from './useKeyboardShortcuts';
 
 function steppedScale(current: number, direction: 1 | -1): number {
   const ladder = [...WINDOW_SCALE_OPTIONS].sort((a, b) => a - b);
@@ -80,6 +82,10 @@ export function useMenuCommands({ onShowChangelog }: MenuCommandHandlers): void 
           onShowChangelog();
           return;
 
+        case 'quit':
+          ipcRenderer.send('quit-app');
+          return;
+
         default:
           console.warn('Unknown menu command:', command);
       }
@@ -96,6 +102,29 @@ export function useMenuCommands({ onShowChangelog }: MenuCommandHandlers): void 
       ipcRenderer.removeListener('menu-command', handler);
     };
   }, [run]);
+
+  // Windows and Linux have no menu bar to carry these accelerators.
+  useKeyboardShortcuts(
+    useMemo(() => {
+      if (IS_MAC) return [];
+      const key = (k: string, command: string, shift = false): KeyboardShortcut => ({
+        key: k,
+        ctrl: true,
+        shift,
+        action: () => void run(command),
+      });
+      return [
+        key(',', 'preferences'),
+        key('o', 'add-folder'),
+        key('=', 'zoom-in'),
+        key('+', 'zoom-in'),
+        key('+', 'zoom-in', true),
+        key('-', 'zoom-out'),
+        key('0', 'zoom-reset'),
+        key('q', 'quit'),
+      ];
+    }, [run])
+  );
 }
 
 export default useMenuCommands;

@@ -18,6 +18,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useIpc } from '../state/ipc';
 import { store, Track } from '../utils/store';
 import { QUERY_KEYS } from '../constants/queryKeys';
+import { useLeaveWhenEmpty } from '../utils/useLeaveWhenEmpty';
 import { useScrollHidePlayerBar } from '../utils/useScrollHidePlayerBar';
 import { useScrollRestoration } from '../utils/useScrollRestoration';
 import FloatingScrollbar from '../components/FloatingScrollbar';
@@ -73,6 +74,7 @@ const AlbumDetail: React.FC = () => {
   const {
     data: songs = [] as AlbumSong[],
     isLoading,
+    isSuccess,
     error,
   } = useQuery({
     queryKey: [QUERY_KEYS.ALBUM_SONGS, albumId],
@@ -82,6 +84,7 @@ const AlbumDetail: React.FC = () => {
       >,
     enabled: !!albumId,
   });
+  useLeaveWhenEmpty(isSuccess && songs.length === 0, '/main_window/albums');
 
   const { selectedIds, selected, toggleAt, toggleAll, clear } = useTrackSelection(songs);
   const [selectionEditor, setSelectionEditor] = useState<EditableTrack[] | null>(null);

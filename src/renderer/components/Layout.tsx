@@ -1,10 +1,10 @@
-import React, { useContext, useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Titlebar from './Titlebar';
 import { alpha, Theme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 import { Alert, IconButton, Paper, Snackbar, Stack, useMediaQuery } from '@mui/material';
 import Grid from '@mui/material/Unstable_Grid2/Grid2';
-import { useMatch, useOutlet } from 'react-router';
+import { useLocation, useMatch, useNavigate, useOutlet } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import KeyboardArrowUpRounded from '@mui/icons-material/KeyboardArrowUpRounded';
 
@@ -12,8 +12,11 @@ import PlayBar from './PlayBar';
 import MainDrawer from './MainDrawer';
 import AppDrawer from './AppDrawer';
 import { store } from '../utils/store';
-import { PLAYBACK_ERROR_EVENT } from '../utils/LocStoreUtil';
+import { getLeftMenu, PLAYBACK_ERROR_EVENT } from '../utils/LocStoreUtil';
 import SearchDialog from './SearchDialog';
+import { DEFAULT_MENU_ORDER, MENU_ITEMS } from './menuItems';
+import { arrangeMenu, isDivider, visibleMenu } from '../utils/leftMenu';
+import { useKeyboardShortcuts, type KeyboardShortcut } from '../utils/useKeyboardShortcuts';
 
 // In: the library fades under the deck. Out: it is already there beneath the
 // deck lifting off, so nothing double-exposes. No initial={false} on its
@@ -34,6 +37,38 @@ function Layout() {
   // The element rather than <Outlet/>, so a page fading out keeps showing
   // itself instead of re-rendering as the route it is leaving for.
   const outlet = useOutlet();
+
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // MainDrawer's condition for disabling its items.
+  const libraryBusy = (state.isScanningLibrary && state.scanMode !== 'quick') || state.isSyncing;
+  const shortcuts = useMemo<KeyboardShortcut[]>(() => {
+    const togglePlayBar = () =>
+      dispatch({ type: 'SET_PLAYER_BAR_VISIBLE', payload: !state.isPlayerBarVisible });
+    const openMenuItem = (n: number) => {
+      if (libraryBusy) return;
+      const { order, hidden } = getLeftMenu();
+      const id = visibleMenu(arrangeMenu(DEFAULT_MENU_ORDER, order), hidden).filter(
+        i => !isDivider(i)
+      )[n - 1];
+      const item = id ? MENU_ITEMS.get(id) : undefined;
+      if (!item) return;
+      // Replacing on the current page, as <Link> does.
+      if (item.href) navigate(item.href, { replace: item.href === pathname });
+      else item.onOpen?.();
+      if (isPhone) dispatch({ type: 'SET_MENU_EXPANDED', payload: false });
+    };
+    return [
+      { key: 'b', yieldToFocus: true, action: togglePlayBar },
+      { key: 'b', ctrl: true, action: togglePlayBar },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        key: String(i + 1),
+        ctrl: true,
+        action: () => openMenuItem(i + 1),
+      })),
+    ];
+  }, [dispatch, navigate, pathname, isPhone, libraryBusy, state.isPlayerBarVisible]);
+  useKeyboardShortcuts(shortcuts);
 
   // PlayBar unmounts with the track it is reporting on, so the snackbar lives here.
   const [playbackError, setPlaybackError] = useState<string | null>(null);

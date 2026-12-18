@@ -17,6 +17,7 @@ import {
   styled,
   TooltipProps,
   tooltipClasses,
+  type SxProps,
 } from '@mui/material';
 import SearchBar from './SearchBar';
 import FloatingScrollbar from './FloatingScrollbar';
@@ -30,6 +31,18 @@ import { arrangeMenu, isDivider, visibleMenu } from '../utils/leftMenu';
 import { getLeftMenu, LEFT_MENU_EVENT } from '../utils/LocStoreUtil';
 import { Theme } from '@mui/material/styles';
 import { AnimatePresence, motion } from 'motion/react';
+
+/** Shared with the Help window's topic list. */
+export const navItemSx: SxProps<Theme> = {
+  borderRadius: (theme: Theme) => theme.shape.borderRadius,
+  mb: 1,
+  // MUI's default selected state is a neutral grey wash, which turns muddy
+  // over a tinted surface. Tint with the primary so the active item reads.
+  '&.Mui-selected, &.Mui-selected:hover': {
+    bgcolor: 'surfaces.selection',
+    color: 'primary.main',
+  },
+};
 
 interface MainDrawerProps {
   tempDrawer?: boolean;
@@ -272,16 +285,7 @@ function CustomLink({ item, stat, showStat, menuExpanded, disabled, ...props }: 
         <ListItemButton
           {...(item.href ? { component: Link, to: item.href } : {})}
           className="no-drag"
-          sx={{
-            borderRadius: theme => theme.shape.borderRadius,
-            mb: 1,
-            // MUI's default selected state is a neutral grey wash, which turns muddy
-            // over a tinted surface. Tint with the primary so the active item reads.
-            '&.Mui-selected, &.Mui-selected:hover': {
-              bgcolor: 'surfaces.selection',
-              color: 'primary.main',
-            },
-          }}
+          sx={navItemSx}
           selected={!!match}
           disabled={disabled}
           onClick={() => {

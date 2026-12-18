@@ -26,6 +26,7 @@ import Empty from '../../components/Empty';
 import { useIpc } from '../../state/ipc';
 import { store, Track } from '../../utils/store';
 import { QUERY_KEYS } from '../../constants/queryKeys';
+import { useLeaveWhenEmpty } from '../../utils/useLeaveWhenEmpty';
 import { useScrollHidePlayerBar } from '../../utils/useScrollHidePlayerBar';
 import FloatingScrollbar from '../../components/FloatingScrollbar';
 import { useScrollRestoration } from '../../utils/useScrollRestoration';
@@ -154,6 +155,7 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
   const {
     data: artist,
     isLoading: artistLoading,
+    isSuccess: artistLoaded,
     error: artistError,
   } = useQuery({
     queryKey: [QUERY_KEYS.ARTIST_DETAIL, artistId, showAlbumArtist],
@@ -181,6 +183,7 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
   const {
     data: songs = [],
     isLoading: songsLoading,
+    isSuccess: songsLoaded,
     error: songsError,
   } = useQuery({
     queryKey: [QUERY_KEYS.ARTIST_SONGS, artistId, showAlbumArtist],
@@ -203,6 +206,11 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
       }) as Promise<ArtistAlbum[]>,
     enabled: !!artistId,
   });
+  // The scan's cleanup deletes an artist left with no songs, so the row can be gone too.
+  useLeaveWhenEmpty(
+    (artistLoaded && !artist) || (songsLoaded && songs.length === 0),
+    showAlbumArtist ? '/main_window/album-artists' : '/main_window/artists'
+  );
 
   useEffect(() => {
     dispatch({ type: 'SET_PLAYER_BAR_VISIBLE', payload: true });
