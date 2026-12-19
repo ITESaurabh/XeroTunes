@@ -11,9 +11,19 @@ registerHooks({
       context
     ),
 });
-const { getContrastRatio } = await import('@mui/material/styles');
-const { AMETHYST, THEME_FIELDS, getBaseTheme, parseTheme, surfacesFor, themeFromSeed } =
-  await import('./theme.ts');
+const { getContrastRatio, decomposeColor } = await import('@mui/material/styles');
+const {
+  AMETHYST,
+  BUILT_IN_THEMES,
+  HIGH_CONTRAST_DARK,
+  HIGH_CONTRAST_LIGHT,
+  THEME_FIELDS,
+  getBaseTheme,
+  isBuiltInTheme,
+  parseTheme,
+  surfacesFor,
+  themeFromSeed,
+} = await import('./theme.ts');
 
 /** The palette the app shipped before themes were editable, copied from git history. */
 const ORIGINAL = {
@@ -142,6 +152,78 @@ assert.equal('theme' in extra, true);
 if ('theme' in extra) {
   assert.deepEqual(Object.keys(extra.theme).sort(), ['dark', 'light', 'name']);
   assert.deepEqual(Object.keys(extra.theme.light).sort(), THEME_FIELDS.map(f => f.key).sort());
+}
+
+// Every window builds its theme through getBaseTheme, so the lock is tested once here.
+const amoled = {
+  ...AMETHYST,
+  name: 'Test Black',
+  only: 'dark' as const,
+  dark: { ...AMETHYST.dark, backgroundDefault: '#000000' },
+};
+assert.equal(getBaseTheme('light', amoled).palette.mode, 'dark', 'only overrides the mode');
+assert.equal(getBaseTheme('light', amoled).palette.background.default, '#000000');
+assert.equal(getBaseTheme('light', AMETHYST).palette.mode, 'light', 'two-mode themes follow it');
+
+const darkOnly = parseTheme({ name: 'Test Black', only: 'dark', dark: amoled.dark });
+assert.equal('theme' in darkOnly, true, 'a dark-only theme needs no light block');
+if ('theme' in darkOnly) {
+  assert.equal(darkOnly.theme.only, 'dark');
+  assert.deepEqual(darkOnly.theme.light, amoled.dark, 'the light slot mirrors dark');
+}
+// The declared mode's colours are still validated; any other mode value is refused.
+for (const bad of [
+  { name: 'x', only: 'light', dark: AMETHYST.dark },
+  { name: 'x', only: 'Dark', light: AMETHYST.light, dark: AMETHYST.dark },
+  { name: 'x', only: true, light: AMETHYST.light, dark: AMETHYST.dark },
+]) {
+  assert.equal('error' in parseTheme(bad), true, `should reject: ${JSON.stringify(bad)}`);
+}
+const notHc = parseTheme({ ...good, highContrast: 'yes' });
+assert.equal('theme' in notHc && 'highContrast' in notHc.theme, false, 'only true sets it');
+
+// Built-ins survive an export and re-import unchanged.
+for (const t of BUILT_IN_THEMES) {
+  const parsed = parseTheme(JSON.parse(JSON.stringify(t)));
+  assert.equal('theme' in parsed, true, `${t.name} must parse`);
+  if ('theme' in parsed) assert.deepEqual(parsed.theme, t, `${t.name} round trip`);
+  assert.equal(isBuiltInTheme(t.name), true);
+}
+assert.equal(isBuiltInTheme('Test Black'), false);
+
+/** The colour an rgba() shows over an opaque page, for contrast maths. */
+const over = (color: string, page: string): string => {
+  const { values: fg } = decomposeColor(color);
+  const { values: bg } = decomposeColor(page);
+  const a = fg[3] ?? 1;
+  return `rgb(${[0, 1, 2].map(i => Math.round(fg[i] * a + bg[i] * (1 - a))).join(', ')})`;
+};
+
+// WCAG AAA (7:1) for text and colours drawn as text; 3:1 for a control's edge lines.
+for (const t of [HIGH_CONTRAST_DARK, HIGH_CONTRAST_LIGHT]) {
+  const p = getBaseTheme(t.only === 'dark' ? 'light' : 'dark', t).palette;
+  assert.equal(p.mode, t.only, `${t.name} ignores the user's mode`);
+  for (const page of [p.background.default, p.background.paper, p.surfaces.elevated]) {
+    for (const [label, color] of Object.entries({
+      text: p.text.primary,
+      'secondary text': p.text.secondary,
+      primary: p.primary.main,
+      secondary: p.secondary.main,
+      error: p.error.main,
+    })) {
+      const ratio = getContrastRatio(over(color as string, page), page);
+      assert.ok(ratio >= 7, `${t.name} ${label} on ${page} is ${ratio.toFixed(2)}:1`);
+    }
+    for (const [label, color] of Object.entries({
+      divider: p.divider,
+      rail: p.surfaces.well,
+      'glass border': p.surfaces.glassBorder,
+    })) {
+      const ratio = getContrastRatio(over(color as string, page), page);
+      assert.ok(ratio >= 3, `${t.name} ${label} on ${page} is ${ratio.toFixed(2)}:1`);
+    }
+  }
+  assert.equal(p.surfaces.glass, p.background.paper, `${t.name} glass is opaque`);
 }
 
 console.log('theme.check.ts: ok');

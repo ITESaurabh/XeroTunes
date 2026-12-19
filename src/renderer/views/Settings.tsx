@@ -161,7 +161,7 @@ import {
   TitleBarStyle,
   ThemeMode,
 } from '../../config/app_settings';
-import { AMETHYST, AppTheme, parseTheme } from '../../config/theme';
+import { AMETHYST, AppTheme, isBuiltInTheme, parseTheme } from '../../config/theme';
 import ThemeEditorDialog from '../components/ThemeEditorDialog';
 import FactoryResetDialog from '../components/FactoryResetDialog';
 import DuplicateTracksDialog from '../components/DuplicateTracksDialog';
@@ -1121,7 +1121,8 @@ const Settings: React.FC = () => {
     dispatch({ type: 'SET_THEME_MODE', payload: mode });
   };
 
-  const isBuiltInTheme = state.appTheme.name === AMETHYST.name;
+  const builtIn = isBuiltInTheme(state.appTheme.name);
+  const lockedMode = state.appTheme.only;
 
   const applyTheme = (theme: AppTheme, message: string): void => {
     setThemes(saveCustomTheme(theme));
@@ -1249,12 +1250,17 @@ const Settings: React.FC = () => {
             <ListItemText
               id="select-theme-mode"
               primary="Theme"
-              secondary="Choose light, dark, or follow the system"
+              secondary={
+                lockedMode
+                  ? `${state.appTheme.name} only comes in ${lockedMode}`
+                  : 'Choose light, dark, or follow the system'
+              }
             />
           </Box>
           <Select
             size="small"
-            value={themeMode}
+            disabled={!!lockedMode}
+            value={lockedMode ? (lockedMode === 'dark' ? 2 : 1) : themeMode}
             onChange={e => handleThemeModeChange(Number(e.target.value) as ThemeMode)}
             sx={{ minWidth: 130, mr: { xs: 0, sm: 0.5 }, width: { xs: '100%', sm: 'auto' } }}
           >
@@ -1310,11 +1316,9 @@ const Settings: React.FC = () => {
             <Button size="small" onClick={handleDuplicateTheme}>
               Duplicate
             </Button>
-            <Tooltip
-              title={isBuiltInTheme ? 'The built-in theme cannot be edited — duplicate it' : ''}
-            >
+            <Tooltip title={builtIn ? 'Built-in themes cannot be edited — duplicate it' : ''}>
               <span>
-                <Button size="small" disabled={isBuiltInTheme} onClick={() => setEditorOpen(true)}>
+                <Button size="small" disabled={builtIn} onClick={() => setEditorOpen(true)}>
                   Customise
                 </Button>
               </span>
@@ -1325,14 +1329,9 @@ const Settings: React.FC = () => {
             <Button size="small" onClick={handleImportTheme}>
               Import
             </Button>
-            <Tooltip title={isBuiltInTheme ? 'The built-in theme cannot be deleted' : ''}>
+            <Tooltip title={builtIn ? 'Built-in themes cannot be deleted' : ''}>
               <span>
-                <Button
-                  size="small"
-                  color="error"
-                  disabled={isBuiltInTheme}
-                  onClick={handleDeleteTheme}
-                >
+                <Button size="small" color="error" disabled={builtIn} onClick={handleDeleteTheme}>
                   Delete
                 </Button>
               </span>

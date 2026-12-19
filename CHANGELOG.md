@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Added new Amber, Amoled Black, High Contrast Dark and High Contrast Light themes.
+- Added light-only, dark-only and high contrast options to Customise Theme.
+
 ## [v0.90.5-beta.1]
 
 ### Added

@@ -17,7 +17,13 @@ import {
   DEFAULT_CAST_VOLUME,
   type LeftMenuSettings,
 } from '../../config/app_settings';
-import { AMETHYST, AppTheme, parseTheme } from '../../config/theme';
+import {
+  AMETHYST,
+  AppTheme,
+  BUILT_IN_THEMES,
+  isBuiltInTheme,
+  parseTheme,
+} from '../../config/theme';
 import {
   DEFAULT_SURROUND_SETTINGS,
   SURROUND_OUTPUT_ID,
@@ -785,9 +791,12 @@ export function getAllThemes(): AppTheme[] {
   const stored = getSettings().theme.customThemes;
   const valid = (Array.isArray(stored) ? stored : []).flatMap(raw => {
     const parsed = parseTheme(raw);
-    return 'theme' in parsed && parsed.theme.name !== AMETHYST.name ? [parsed.theme] : [];
+    if (!('theme' in parsed)) return [];
+    // Named before a built-in took the name: rename it rather than hide it.
+    const { theme } = parsed;
+    return [isBuiltInTheme(theme.name) ? { ...theme, name: `${theme.name} (custom)` } : theme];
   });
-  return [AMETHYST, ...valid];
+  return [...BUILT_IN_THEMES, ...valid];
 }
 
 export function getActiveTheme(): AppTheme {
@@ -802,13 +811,13 @@ export function setActiveTheme(name: string): AppTheme {
 
 /** Upsert by name, so editing a theme replaces it rather than piling up duplicates. */
 export function saveCustomTheme(theme: AppTheme): AppTheme[] {
-  const others = getAllThemes().filter(t => t !== AMETHYST && t.name !== theme.name);
+  const others = getAllThemes().filter(t => !isBuiltInTheme(t.name) && t.name !== theme.name);
   setThemeSettings({ customThemes: [...others, theme] });
   return getAllThemes();
 }
 
 export function deleteCustomTheme(name: string): AppTheme[] {
-  const others = getAllThemes().filter(t => t !== AMETHYST && t.name !== name);
+  const others = getAllThemes().filter(t => !isBuiltInTheme(t.name) && t.name !== name);
   setThemeSettings({ customThemes: others });
   if (getSettings().theme.activeTheme === name) setActiveTheme(AMETHYST.name);
   return getAllThemes();

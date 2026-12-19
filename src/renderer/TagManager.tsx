@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StateProvider, store } from './utils/store';
 import { IpcProvider } from './state/ipc';
 import { getActiveTheme, getThemeSettings } from './utils/LocStoreUtil';
-import { AMETHYST, getBaseTheme } from '../config/theme';
+import { getBaseTheme } from '../config/theme';
 import Titlebar from './components/Titlebar';
 import TagManagerView from './views/TagManager';
 import './styles/core.scss';
@@ -25,12 +25,11 @@ const App = () => {
   const themePref = mode === 1 ? 'light' : mode === 2 ? 'dark' : systemDark ? 'dark' : 'light';
   const theme = useMemo(() => {
     const active = getActiveTheme();
-    const c = active[themePref] ?? AMETHYST[themePref];
     const base = getBaseTheme(themePref, active, { rippleEffect, disableAnimations });
     // Bands inside a pane take the pane's own tone, so page and pane are the only boxes.
     const palette = {
       ...base.palette,
-      surfaces: { ...base.palette.surfaces, listHeader: c.backgroundDefault },
+      surfaces: { ...base.palette.surfaces, listHeader: base.palette.background.default },
     };
     return responsiveFontSizes(
       createTheme({

@@ -1,8 +1,20 @@
 import React from 'react';
-import { Box, Button, Slider, Stack, TextField, Typography, Alert } from '@mui/material';
+import {
+  Box,
+  Button,
+  FormControlLabel,
+  MenuItem,
+  Slider,
+  Stack,
+  TextField,
+  Typography,
+  Alert,
+  type PaletteMode,
+} from '@mui/material';
 import { Icon } from '@iconify/react';
 import wandIcon from '@iconify/icons-fluent/wand-24-regular';
 import AppDialog from './AppDialog';
+import XTSwitch from './XTSwitch';
 import {
   AppTheme,
   DEFAULT_RADIUS,
@@ -131,7 +143,8 @@ const ThemeEditorDialog: React.FC<ThemeEditorDialogProps> = ({
           <Button
             variant="contained"
             disabled={!!nameError || !!colorError}
-            onClick={() => onSave({ ...draft, name })}
+            // Parsed, so a one-mode theme isn't stored with a stale second mode.
+            onClick={() => 'theme' in parsed && onSave(parsed.theme)}
           >
             Save
           </Button>
@@ -148,6 +161,40 @@ const ThemeEditorDialog: React.FC<ThemeEditorDialogProps> = ({
           onChange={e => setDraft(d => ({ ...d, name: e.target.value.slice(0, 60) }))}
         />
 
+        <Stack direction="row" spacing={2} alignItems="center" sx={{ flexWrap: 'wrap', gap: 2 }}>
+          <TextField
+            select
+            size="small"
+            label="Appearance"
+            value={draft.only ?? 'both'}
+            onChange={e => {
+              const value = e.target.value;
+              setDraft(d => ({
+                ...d,
+                only: value === 'both' ? undefined : (value as PaletteMode),
+              }));
+            }}
+            helperText="A one-mode theme ignores the Light/Dark setting"
+            sx={{ minWidth: 200 }}
+          >
+            <MenuItem value="both">Light and dark</MenuItem>
+            <MenuItem value="light">Light only</MenuItem>
+            <MenuItem value="dark">Dark only</MenuItem>
+          </TextField>
+          <FormControlLabel
+            control={
+              <XTSwitch
+                checked={!!draft.highContrast}
+                onChange={(_e, checked) =>
+                  setDraft(d => ({ ...d, highContrast: checked || undefined }))
+                }
+              />
+            }
+            label="High contrast"
+            sx={{ m: 0, gap: 1.5 }}
+          />
+        </Stack>
+
         <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', gap: 1 }}>
           <Box
             component="input"
@@ -161,7 +208,10 @@ const ThemeEditorDialog: React.FC<ThemeEditorDialogProps> = ({
             size="small"
             startIcon={<Icon icon={wandIcon} width="1.1rem" />}
             onClick={() =>
-              setDraft(d => themeFromSeed(d.name, seedRef.current?.value ?? DEFAULT_SEED))
+              setDraft(d => ({
+                ...d,
+                ...themeFromSeed(d.name, seedRef.current?.value ?? DEFAULT_SEED),
+              }))
             }
           >
             Autofill from colour
@@ -198,11 +248,11 @@ const ThemeEditorDialog: React.FC<ThemeEditorDialogProps> = ({
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+            gridTemplateColumns: { xs: '1fr', sm: draft.only ? '1fr' : '1fr 1fr' },
             gap: 3,
           }}
         >
-          {(['light', 'dark'] as const).map(mode => (
+          {(draft.only ? [draft.only] : (['light', 'dark'] as PaletteMode[])).map(mode => (
             <Stack key={mode} spacing={1.5}>
               <Typography variant="subtitle2" sx={{ textTransform: 'capitalize' }}>
                 {mode}
