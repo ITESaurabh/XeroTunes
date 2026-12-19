@@ -11,11 +11,16 @@ import {
   setTitleBarStyle,
   getAlwaysShowScrollbar,
   setAlwaysShowScrollbar,
+  getDisableAnimations,
+  setDisableAnimations,
+  getRippleEffect,
+  setRippleEffect,
   getActiveTheme,
   setActiveTheme,
 } from './LocStoreUtil';
+import { MotionGlobalConfig } from 'motion/react';
 import { AMETHYST, AppTheme } from '../../config/theme';
-import { ThemeMode, TitleBarStyle } from '../../config/app_settings';
+import { DEFAULT_APP_SETTINGS, ThemeMode, TitleBarStyle } from '../../config/app_settings';
 import { ScanMode } from '../../config/constants';
 import {
   insertUnique,
@@ -152,6 +157,8 @@ export interface AppState {
   queueSource: string | null;
   titleBarStyle: TitleBarStyle;
   alwaysShowScrollbar: boolean;
+  disableAnimations: boolean;
+  rippleEffect: boolean;
   appTheme: AppTheme;
   isCasting: boolean;
   castDeviceName: string | null;
@@ -161,6 +168,8 @@ export type AppAction =
   | { type: 'SET_THEME_MODE'; payload: ThemeMode }
   | { type: 'SET_TITLEBAR_STYLE'; payload: TitleBarStyle }
   | { type: 'SET_ALWAYS_SHOW_SCROLLBAR'; payload: boolean }
+  | { type: 'SET_DISABLE_ANIMATIONS'; payload: boolean }
+  | { type: 'SET_RIPPLE_EFFECT'; payload: boolean }
   | { type: 'SET_APP_THEME'; payload: AppTheme }
   | { type: 'SET_IS_MAXIMIZED'; payload: boolean }
   | { type: 'SET_IS_FULLSCREEN'; payload: boolean }
@@ -206,16 +215,22 @@ const initialState: AppState = (() => {
   let savedRepeat: RepeatMode = 'off';
   let savedTitleBarStyle: TitleBarStyle = 'default';
   let savedAlwaysShowScrollbar = false;
+  let savedDisableAnimations = false;
+  let savedRippleEffect = DEFAULT_APP_SETTINGS.theme.rippleEffect;
   let savedAppTheme: AppTheme = AMETHYST;
   try {
     savedShuffle = getPlaybackShuffle();
     savedRepeat = getPlaybackRepeatMode();
     savedTitleBarStyle = getTitleBarStyle();
     savedAlwaysShowScrollbar = getAlwaysShowScrollbar();
+    savedDisableAnimations = !!getDisableAnimations();
+    savedRippleEffect = getRippleEffect();
     savedAppTheme = getActiveTheme();
   } catch {
     /* settings unavailable: fall back to defaults */
   }
+  // Every window builds this state, so each one picks the setting up here.
+  MotionGlobalConfig.skipAnimations = savedDisableAnimations;
   const restoredQueue = toQueueTracks((saved?.queue as Track[]) ?? []);
   const restoredTrack = pickQueueTrack((saved?.track as Track) ?? null);
   return {
@@ -245,6 +260,8 @@ const initialState: AppState = (() => {
     queueSource: saved?.queueSource ?? null,
     titleBarStyle: savedTitleBarStyle,
     alwaysShowScrollbar: savedAlwaysShowScrollbar,
+    disableAnimations: savedDisableAnimations,
+    rippleEffect: savedRippleEffect,
     appTheme: savedAppTheme,
     isCasting: false,
     castDeviceName: null,
@@ -297,6 +314,15 @@ function reducer(state: AppState, action: AppAction): AppState {
     case 'SET_ALWAYS_SHOW_SCROLLBAR': {
       setAlwaysShowScrollbar(action.payload);
       return { ...state, alwaysShowScrollbar: action.payload };
+    }
+    case 'SET_DISABLE_ANIMATIONS': {
+      setDisableAnimations(action.payload);
+      MotionGlobalConfig.skipAnimations = action.payload;
+      return { ...state, disableAnimations: action.payload };
+    }
+    case 'SET_RIPPLE_EFFECT': {
+      setRippleEffect(action.payload);
+      return { ...state, rippleEffect: action.payload };
     }
     case 'SET_APP_THEME': {
       setActiveTheme(action.payload.name);

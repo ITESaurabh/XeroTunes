@@ -23,7 +23,7 @@ const App = () => {
         : isDarkThemePreferred
           ? 'dark'
           : 'light';
-  const darkModeTheme = createTheme(getBaseTheme(themePref, getActiveTheme()));
+  const darkModeTheme = createTheme(getBaseTheme(themePref, getActiveTheme(), themeSettings));
   const theme = responsiveFontSizes(darkModeTheme);
 
   useEffect(() => {

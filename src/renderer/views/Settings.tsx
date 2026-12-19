@@ -1691,6 +1691,15 @@ const Settings: React.FC = () => {
             ))}
           </Select>
         </ListItem>
+        <SettingsNavCard
+          icon={leftMenuIcon}
+          title={SETTINGS_PAGES.leftmenu.title}
+          description={SETTINGS_PAGES.leftmenu.summary}
+          onClick={() => openSubpage('leftmenu')}
+        />
+        <ListSubheader color="inherit" sx={subheaderSx}>
+          Accessibility
+        </ListSubheader>
         <ListItem>
           <ListItemIcon>
             <Icon icon={accessibilityIcon} width={'2rem'} />
@@ -1710,12 +1719,38 @@ const Settings: React.FC = () => {
             }}
           />
         </ListItem>
-        <SettingsNavCard
-          icon={leftMenuIcon}
-          title={SETTINGS_PAGES.leftmenu.title}
-          description={SETTINGS_PAGES.leftmenu.summary}
-          onClick={() => openSubpage('leftmenu')}
-        />
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={accessibilityIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="switch-list-label-disable-animations"
+            primary="Turn off animations"
+            secondary="Menus, dialogs and pages open without fading or sliding"
+          />
+          <XTSwitch
+            checked={state.disableAnimations}
+            onChange={e => dispatch({ type: 'SET_DISABLE_ANIMATIONS', payload: e.target.checked })}
+            inputProps={{ 'aria-labelledby': 'switch-list-label-disable-animations' }}
+            sx={{ mr: 0.5 }}
+          />
+        </ListItem>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={accessibilityIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="switch-list-label-ripple-effect"
+            primary="Ripple effect"
+            secondary="A Material Ui v2 compliant effect, might be expensive for low spec devices"
+          />
+          <XTSwitch
+            checked={state.rippleEffect}
+            onChange={e => dispatch({ type: 'SET_RIPPLE_EFFECT', payload: e.target.checked })}
+            inputProps={{ 'aria-labelledby': 'switch-list-label-ripple-effect' }}
+            sx={{ mr: 0.5 }}
+          />
+        </ListItem>
       </List>
     ),
     streams: () => (

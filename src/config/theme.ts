@@ -1,4 +1,5 @@
 import type { PaletteMode } from '@mui/material';
+import type { ThemeSettings } from './app_settings';
 import { alpha, darken, lighten } from '@mui/material/styles';
 import {
   Hct,
@@ -262,7 +263,14 @@ export const parseTheme = (raw: unknown): { theme: AppTheme } | { error: string 
   };
 };
 
-export const getBaseTheme = (mode: PaletteMode, theme: AppTheme = AMETHYST) => {
+export const getBaseTheme = (
+  mode: PaletteMode,
+  theme: AppTheme = AMETHYST,
+  {
+    rippleEffect = true,
+    disableAnimations = false,
+  }: Partial<Pick<ThemeSettings, 'rippleEffect' | 'disableAnimations'>> = {}
+) => {
   const c = theme[mode] ?? AMETHYST[mode];
   const radius = theme.radius ?? DEFAULT_RADIUS;
   const surfaces = surfacesFor(c, mode);
@@ -324,9 +332,14 @@ export const getBaseTheme = (mode: PaletteMode, theme: AppTheme = AMETHYST) => {
     },
     components: {
       MuiButtonBase: {
+        defaultProps: { disableRipple: !rippleEffect },
         styleOverrides: {
           root: {
             cursor: 'default',
+            // The focus ripple is the only keyboard focus cue most buttons have.
+            ...(!rippleEffect && {
+              '&.Mui-focusVisible': { outline: `2px solid ${c.primary}`, outlineOffset: -2 },
+            }),
           },
         },
       },
@@ -431,6 +444,11 @@ export const getBaseTheme = (mode: PaletteMode, theme: AppTheme = AMETHYST) => {
             width: 0,
             height: 0,
           },
+          // Also stops hand-written transitions and MUI's inline ones. Keyframe animations
+          // still run, so loaders keep spinning.
+          ...(disableAnimations && {
+            '*, *::before, *::after': { transition: 'none !important' },
+          }),
         },
       },
     },

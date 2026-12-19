@@ -751,6 +751,22 @@ export function setAlwaysShowScrollbar(enabled: boolean): boolean {
   return setThemeSettings({ alwaysShowScrollbar: enabled }).alwaysShowScrollbar;
 }
 
+export function getDisableAnimations(): boolean {
+  return getSettings().theme.disableAnimations;
+}
+
+export function setDisableAnimations(enabled: boolean): boolean {
+  return setThemeSettings({ disableAnimations: enabled }).disableAnimations;
+}
+
+export function getRippleEffect(): boolean {
+  return getSettings().theme.rippleEffect;
+}
+
+export function setRippleEffect(enabled: boolean): boolean {
+  return setThemeSettings({ rippleEffect: enabled }).rippleEffect;
+}
+
 export function getTitleBarStyle(): TitleBarStyle {
   return getSettings().theme.titleBarStyle;
 }

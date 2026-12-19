@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Added Turn off animations to Settings > Display, which stops menus, dialogs and pages fading and sliding.
+- Added a Ripple effect switch to Settings > Display.
+
+### Changed
+
+- Changed the tap ripple to off by default on macOS.
+
 ## [v0.90.0-beta.1]
 
 ### Added

@@ -31,6 +31,8 @@ export interface ThemeSettings {
   customThemes: AppTheme[];
   /** Accessibility: keep the overlay scrollbar on screen instead of auto-hiding it. */
   alwaysShowScrollbar: boolean;
+  disableAnimations: boolean;
+  rippleEffect: boolean;
 }
 
 export interface PlaybackSettings {
@@ -172,6 +174,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     activeTheme: AMETHYST.name,
     customThemes: [],
     alwaysShowScrollbar: false,
+    disableAnimations: false,
+    // macOS controls have no ripple.
+    rippleEffect: process.platform !== 'darwin',
   },
   playback: {
     volumeLevel: 30,

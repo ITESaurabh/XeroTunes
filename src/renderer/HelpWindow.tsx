@@ -18,12 +18,15 @@ const root = createRoot(document.getElementById('app')!);
 
 const App = () => {
   const { dispatch } = useContext(store);
-  const { mode } = getThemeSettings();
+  const { mode, rippleEffect, disableAnimations } = getThemeSettings();
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   const themePref = mode === 1 ? 'light' : mode === 2 ? 'dark' : systemDark ? 'dark' : 'light';
   const theme = useMemo(
-    () => responsiveFontSizes(createTheme(getBaseTheme(themePref, getActiveTheme()))),
-    [themePref]
+    () =>
+      responsiveFontSizes(
+        createTheme(getBaseTheme(themePref, getActiveTheme(), { rippleEffect, disableAnimations }))
+      ),
+    [themePref, rippleEffect, disableAnimations]
   );
 
   // The title bar dims when the window loses focus, as in the main window.

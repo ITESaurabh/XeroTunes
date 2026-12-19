@@ -60,9 +60,14 @@ const App = () => {
   }, []);
 
   const theme = useMemo(() => {
-    const darkModeTheme = createTheme(getBaseTheme(themePref, state.appTheme));
+    const darkModeTheme = createTheme(
+      getBaseTheme(themePref, state.appTheme, {
+        rippleEffect: state.rippleEffect,
+        disableAnimations: state.disableAnimations,
+      })
+    );
     return responsiveFontSizes(darkModeTheme);
-  }, [themePref, state.appTheme]);
+  }, [themePref, state.appTheme, state.rippleEffect, state.disableAnimations]);
 
   useEffect(() => {
     ipcRenderer

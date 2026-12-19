@@ -20,13 +20,13 @@ const queryClient = new QueryClient();
 
 const App = () => {
   const { dispatch } = useContext(store);
-  const { mode } = getThemeSettings();
+  const { mode, rippleEffect, disableAnimations } = getThemeSettings();
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   const themePref = mode === 1 ? 'light' : mode === 2 ? 'dark' : systemDark ? 'dark' : 'light';
   const theme = useMemo(() => {
     const active = getActiveTheme();
     const c = active[themePref] ?? AMETHYST[themePref];
-    const base = getBaseTheme(themePref, active);
+    const base = getBaseTheme(themePref, active, { rippleEffect, disableAnimations });
     // Bands inside a pane take the pane's own tone, so page and pane are the only boxes.
     const palette = {
       ...base.palette,
@@ -56,7 +56,7 @@ const App = () => {
         },
       })
     );
-  }, [themePref]);
+  }, [themePref, rippleEffect, disableAnimations]);
 
   // The title bar dims when the window loses focus; App.tsx does this in the main window.
   useEffect(() => {
