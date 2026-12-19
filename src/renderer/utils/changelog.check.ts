@@ -38,6 +38,10 @@ assert.deepStrictEqual(parseChangelog(md), [
   { kind: 'version', text: '0.1.0 - 2026-01-02' },
   { kind: 'list', items: ['Only item.'] },
 ]);
+
+assert.deepStrictEqual(parseChangelog('## [v0.2.0-beta.1]\n'), [
+  { kind: 'version', text: '0.2.0-beta.1' },
+]);
 assert.deepStrictEqual(parseChangelog('No versions yet.\n'), []);
 
 assert.deepStrictEqual(

@@ -15,7 +15,11 @@ export function parseChangelog(md: string): Block[] {
     const heading = /^(##|###) (.+)/.exec(line);
     const last = blocks[blocks.length - 1];
     if (heading) {
-      const text = heading[2].trim().replace(/^\[([^\]]+)\]/, '$1');
+      // Some shipped headings carry the tag's `v`; drop it so isBeta/isStable see a version.
+      const text = heading[2]
+        .trim()
+        .replace(/^\[([^\]]+)\]/, '$1')
+        .replace(/^v(?=\d)/, '');
       blocks.push({ kind: heading[1] === '##' ? 'version' : 'section', text });
       wrap = null;
     } else if (line.startsWith('- ')) {

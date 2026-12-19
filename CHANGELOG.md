@@ -32,7 +32,7 @@
 
 ### Fixed
 
-- Fixed Ui gltches in Left menu customization on macOS.
+- Fixed Ui glitches in Left menu customization on macOS.
 
 ## [v0.85.0-beta.1]
 

@@ -246,7 +246,9 @@ jobs:
       - name: Set release notes from CHANGELOG.md
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          awk -v head="## [$VERSION]" 'index($0, head) == 1 { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > notes.md
+          # Accepts the tag's `v` in the heading too: 0.80 to 0.90 shipped that way and got no notes.
+          awk -v head="## [$VERSION]" -v vhead="## [v$VERSION]" \
+            'index($0, head) == 1 || index($0, vhead) == 1 { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > notes.md
           if grep -q '[^[:space:]]' notes.md; then
             gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
           else
