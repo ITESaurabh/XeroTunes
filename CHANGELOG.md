@@ -21,6 +21,8 @@
 - Fixed artist pages looking up images with Fetch artist images turned off.
 - Fixed Check for updates on beta builds wrongly saying you have the latest version.
 - Fixed Edit Tags closing without an animation.
+- Fixed Tag Manager not warning about songs that are cut short.
+- Fixed identifying by sound failing on some FLAC and M4A files that are cut short.
 
 ## [v0.91.0-beta.1]
 

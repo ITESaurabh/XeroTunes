@@ -144,7 +144,6 @@ export function useTagManager() {
 
   /** What AcoustID heard per file, for the tag panel's "also on" list. */
   const heard = useRef(new Map<number, HeardFile>());
-  const heardLength = useRef(new Map<number, number>());
 
   /** Pairs files with a release by what was heard, their numbers, then their lengths. */
   const pairWith = useCallback(
@@ -157,14 +156,7 @@ export function useTagManager() {
           const t = pairs.get(l.id);
           if (t) {
             const way = how ?? M.howPaired(l, t);
-            const f = M.byKey(next, l.id)!;
-            const audio = heardLength.current.get(l.id);
-            // fpcalc decodes the audio; a header can claim more than the file holds.
-            const warn =
-              way === 'audio' && audio != null && audio < f.duration - 10
-                ? `AcoustID heard ${M.mmss(audio)} of audio, but the file says ${M.mmss(f.duration)}.`
-                : undefined;
-            next = M.pairFile(next, l.id, release.id, M.trackKey(t), way, warn);
+            next = M.pairFile(next, l.id, release.id, M.trackKey(t), way);
             continue;
           }
           // Heard as a recording on this release whose track another file holds: a second copy.
@@ -320,9 +312,15 @@ export function useTagManager() {
               total: files.length,
             });
             const res = (await invoke('tag-lookup-hear', { path: f.path })) as HeardResult;
+            const { decoded } = res;
+            if (decoded != null) {
+              update(st => ({
+                ...st,
+                files: st.files.map(x => (x.key === f.key ? { ...x, decoded } : x)),
+              }));
+            }
             if (res.heard?.recordingIds.length) {
               heard.current.set(f.key, res.heard);
-              if (res.duration) heardLength.current.set(f.key, res.duration);
               entries.push({ id: f.key, heard: res.heard });
             } else if (res.status !== 'ok' && res.status !== 'unreadable') {
               out.problem = problemText('AcoustID', res.status);

@@ -592,3 +592,11 @@ export function readFpcalc(stdout: string): { duration: number; fingerprint: str
     return null;
   }
 }
+
+/**
+ * fpcalc's own duration is the file header's, wrong on a cut-short file. The fingerprint
+ * opens with its item count: one per 1365 samples at 11025 Hz, less 2.6 s of lead-in.
+ */
+export function decodedSeconds(fingerprint: string): number {
+  return (Buffer.from(fingerprint, 'base64url').readUIntBE(1, 3) * 1365) / 11025 + 2.6;
+}

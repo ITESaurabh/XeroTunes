@@ -370,23 +370,26 @@ test('a cover goes in by the file override, else the policy', () => {
   assert.equal(coverNew(s, s.files[2]), false, 'unmatched files get no cover');
 });
 
-test('needs a look: AcoustID warning, a length 10 s off, or a match by length alone', () => {
+test('needs a look: audio cut short, a length 10 s off, or a match by length alone', () => {
   const { s: s0, keys } = setup();
-  let s = pairFile(
-    s0,
-    keys[0],
-    'r1',
-    '1-1',
-    'audio',
-    'AcoustID heard 1:32 of audio, but the file says 3:20.'
-  );
+  // 195 is within the 10 s allowed.
+  const decoded = [92, undefined, undefined, 195];
+  const cut = { ...s0, files: s0.files.map((f, i) => ({ ...f, decoded: decoded[i] })) };
+  let s = pairFile(cut, keys[0], 'r1', '1-1', 'audio');
+  const short = 'AcoustID heard 1:32 of audio, but the file says 3:20.';
   s = pairFile(s, keys[1], 'r1', '1-3', 'number');
   s = pairFile(s, keys[2], 'r1', '1-2', 'length');
   const [a, b, c, d] = s.files;
-  assert.match(warnFor(s, a)!, /AcoustID heard/);
+  assert.equal(warnFor(s, a), short);
+  assert.equal(category(s, a), 'look');
+  assert.equal(included(s, a), false);
   assert.equal(warnFor(s, b), 'The file is 3:20; the track is 3:40.');
   assert.equal(warnFor(s, c), 'Paired by length alone. Play it to be sure.');
   assert.equal(warnFor(s, d), null);
+  s = moveTo(s, d.key, 'r2', '1-1');
+  assert.equal(warnFor(s, d), null);
+  s = moveTo(s, a.key, 'r2', '1-1');
+  assert.equal(warnFor(s, a), short, 'the file is cut short whatever it is paired with');
 });
 
 test('files sort into ready, needs a look, no changes and not matched, and the ones to check start unticked', () => {

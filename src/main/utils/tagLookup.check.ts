@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import { test } from 'node:test';
 import {
   assignReleases,
+  decodedSeconds,
   fpcalcBuild,
   matchTracks,
   rankHeardReleases,
@@ -289,6 +290,13 @@ test('fpcalc builds are pinned per platform', () => {
     fingerprint: 'AQAB',
   });
   assert.equal(readFpcalc('ERROR: could not open'), null);
+});
+
+test('a fingerprint says how much audio it was made from', () => {
+  // Counts from fpcalc: a whole 218 s song, and a 229 s one cut off at 91.5 s.
+  const made = (items: number) => Buffer.from([1, 0, items >> 8, items & 255]).toString('base64url');
+  assert.equal(Math.round(decodedSeconds(made(1739))), 218);
+  assert.equal(Math.round(decodedSeconds(made(717))), 91);
 });
 
 test('the key link reads its code and state', () => {

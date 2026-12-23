@@ -14,6 +14,7 @@ import {
   ACOUSTID_LOOKUP,
   ACOUSTID_META,
   coverUrls,
+  decodedSeconds,
   fpcalcBuild,
   isMbid,
   readAcoustidLookup,
@@ -204,8 +205,16 @@ function ensureFpcalc(): Promise<void> {
 export interface HeardResult {
   status: LookupStatus | 'unreadable';
   heard?: HeardFile;
-  /** Seconds of audio fpcalc decoded, to compare with the length the file claims. */
-  duration?: number;
+  /** Seconds of audio the file really holds. */
+  decoded?: number;
+}
+
+/** fpcalc fails on a FLAC or M4A that stops early, after printing what it read. */
+async function fingerprint(filePath: string, ...args: string[]) {
+  const { stdout } = await run(FPCALC, ['-json', ...args, filePath], { timeout: 60_000 }).catch(
+    (err: { stdout?: string }) => ({ stdout: err.stdout ?? '' })
+  );
+  return readFpcalc(stdout);
 }
 
 async function hear(filePath: string): Promise<HeardResult> {
@@ -221,15 +230,11 @@ async function hear(filePath: string): Promise<HeardResult> {
     console.warn('[acoustid] fpcalc unavailable:', (err as Error).message);
     return { status: net.isOnline() ? 'error' : 'offline' };
   }
-  let print;
-  try {
-    // fpcalc listens to the first two minutes by default, which is what AcoustID indexes.
-    const { stdout } = await run(FPCALC, ['-json', filePath], { timeout: 60_000 });
-    print = readFpcalc(stdout);
-  } catch {
-    print = null;
-  }
+  // fpcalc listens to the first two minutes by default, which is what AcoustID indexes.
+  const print = await fingerprint(filePath);
   if (!print) return { status: 'unreadable' };
+  // Read in full while AcoustID answers, only to see where the audio ends.
+  const whole = fingerprint(filePath, '-length', '0');
 
   const res = await getJson(acoustidQueue, ACOUSTID_LOOKUP, {
     method: 'POST',
@@ -252,7 +257,12 @@ async function hear(filePath: string): Promise<HeardResult> {
     if (res.body) console.warn('[acoustid] lookup refused:', JSON.stringify(res.body));
     return { status: res.status === 'not-found' ? 'error' : res.status };
   }
-  return { status: 'ok', heard: readAcoustidLookup(res.body), duration: print.duration };
+  const full = await whole;
+  return {
+    status: 'ok',
+    heard: readAcoustidLookup(res.body),
+    decoded: full ? decodedSeconds(full.fingerprint) : undefined,
+  };
 }
 
 export interface UntaggedTrack {

@@ -24,6 +24,8 @@ export interface TmFile {
   name: string;
   /** Seconds, from the file header. */
   duration: number;
+  /** Seconds of audio it really holds; set once AcoustID has heard it. */
+  decoded?: number;
   /** Tags as the file has them now, read from the file rather than the library. */
   cur: TmTags;
   hasCover: boolean;
@@ -157,8 +159,6 @@ export interface Pair {
   /** trackKey() of the release track. */
   track: string;
   how: How;
-  /** AcoustID's own doubt about the file, such as audio that stops early. */
-  warn?: string;
 }
 
 export type Status = 'busy' | 'notfound' | 'dup' | 'failed';
@@ -396,7 +396,9 @@ export const hasChanges = (s: TmState, f: TmFile) =>
 export function warnFor(s: TmState, f: TmFile): string | null {
   const p = s.pair[f.key];
   if (!p) return null;
-  if (p.warn) return p.warn;
+  if (f.decoded != null && f.decoded < f.duration - 10) {
+    return `AcoustID heard ${mmss(f.decoded)} of audio, but the file says ${mmss(f.duration)}.`;
+  }
   const t = trackOf(s, p);
   if (t?.duration != null && Math.abs(f.duration - t.duration) > 10) {
     return `The file is ${mmss(f.duration)}; the track is ${mmss(t.duration)}.`;
@@ -484,8 +486,7 @@ export function pairFile(
   key: number,
   rel: string,
   track: string,
-  how: How,
-  warn?: string
+  how: How
 ): TmState {
   const holder = fileOn(s, rel, track);
   if (holder !== undefined && holder !== key) {
@@ -502,7 +503,7 @@ export function pairFile(
   }
   return {
     ...s,
-    pair: { ...s.pair, [key]: { rel, track, how, ...(warn ? { warn } : {}) } },
+    pair: { ...s.pair, [key]: { rel, track, how } },
     status: without(s.status, [key]),
     note: without(s.note, [key]),
     loaded: withLoaded(s.loaded, rel),
