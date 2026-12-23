@@ -160,7 +160,8 @@ export default function SelectionBar({
   return (
     <>
       <Box
-        sx={{
+        sx={theme => ({
+          ...theme.mixins.acrylic,
           position: 'sticky',
           top: 0,
           zIndex: 2,
@@ -172,9 +173,8 @@ export default function SelectionBar({
           py: 0.75,
           mb: 1.5,
           borderRadius: 1,
-          bgcolor: 'background.paper',
           boxShadow: 3,
-        }}
+        })}
       >
         <Checkbox
           size="medium"

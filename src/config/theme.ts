@@ -1,4 +1,5 @@
 import type { PaletteMode } from '@mui/material';
+import type { CSSProperties } from '@mui/material/styles/createMixins';
 import type { ThemeSettings } from './app_settings';
 import { alpha, darken, lighten } from '@mui/material/styles';
 import {
@@ -61,6 +62,8 @@ export interface ThemeSurfaces {
   /** Translucent floating chrome: the play bar card. */
   glass: string;
   glassBorder: string;
+  /** Tint of menus, dialogs and drawers. */
+  acrylic: string;
   /** Modal backdrop. */
   scrim: string;
   /** Brand accent for chrome that sits behind content: scrollbar thumb, overlay badge. */
@@ -98,11 +101,12 @@ export const surfacesFor = (
   // chrome keeps the theme's hue instead of pulling in a neutral grey.
   const deep = darken(c.backgroundPaper, 0.95);
   const pale = lighten(c.backgroundPaper, 0.95);
+  // Raised above the surface in both directions. A light theme's paper is already
+  // close to its background, so "raised" there means going the rest of the way to
+  // white; otherwise toolbars and the search pill vanish into the page.
+  const elevated = isDark ? lighten(c.backgroundPaper, 0.052) : pale;
   const surfaces: ThemeSurfaces = {
-    // Raised above the surface in both directions. A light theme's paper is already
-    // close to its background, so "raised" there means going the rest of the way to
-    // white; otherwise toolbars and the search pill vanish into the page.
-    elevated: isDark ? lighten(c.backgroundPaper, 0.052) : pale,
+    elevated,
     listHeader: darken(c.backgroundPaper, isDark ? 0.12 : 0.06),
     trackOff: isDark ? lighten(c.backgroundPaper, 0.08) : darken(c.backgroundDefault, 0.045),
     control: isDark ? deep : pale,
@@ -110,6 +114,7 @@ export const surfacesFor = (
     well: isDark ? deep : darken(c.backgroundDefault, 0.2),
     glass: alpha(isDark ? deep : darken(c.backgroundDefault, 0.05), isDark ? 0.6 : 0.72),
     glassBorder: isDark ? alpha(pale, 0.16) : alpha(deep, 0.15),
+    acrylic: alpha(elevated, 0.8),
     scrim: alpha(isDark ? deep : pale, 0.5),
     accent: isDark ? darken(c.primary, 0.32) : c.primary,
     selection: alpha(c.primary, isDark ? 0.18 : 0.16),
@@ -125,10 +130,18 @@ export const surfacesFor = (
     well: alpha(c.textPrimary, 0.5),
     glass: c.backgroundPaper,
     glassBorder: alpha(c.textPrimary, 0.6),
+    acrylic: c.backgroundPaper,
     accent: c.primary,
     selection: alpha(c.primary, 0.3),
   };
 };
+
+declare module '@mui/material/styles/createMixins' {
+  interface Mixins {
+    /** MS's acrylic material, for a surface that floats over content. */
+    acrylic: CSSProperties;
+  }
+}
 
 declare module '@mui/material/styles' {
   interface Palette {
@@ -167,6 +180,13 @@ export const AMETHYST: AppTheme = {
     backgroundPaper: '#27262a',
     textPrimary: '#ffffff',
   },
+};
+
+/** Grape from itesaurabh.com. Its dark #6e49aa is 2.5:1 on this background, so dark uses M3 tone 80. */
+export const GRAPE: AppTheme = {
+  name: 'Grape',
+  light: { ...AMETHYST.light, primary: '#50238a' },
+  dark: { ...AMETHYST.dark, primary: '#d6bbfb' },
 };
 
 export const AMBER: AppTheme = {
@@ -245,6 +265,7 @@ export const HIGH_CONTRAST_LIGHT: AppTheme = {
 
 export const BUILT_IN_THEMES: readonly AppTheme[] = [
   AMETHYST,
+  GRAPE,
   AMBER,
   AMOLED_BLACK,
   HIGH_CONTRAST_DARK,
@@ -386,14 +407,30 @@ export const getBaseTheme = (
   const surfaces = surfacesFor(c, mode, hc);
   // MUI's divider and input outlines are under 2:1 on black or white; a contrast theme needs 3:1.
   const line = alpha(c.textPrimary, 0.6);
+  // Contrast themes get a solid fill, as on Windows.
+  const acrylic: CSSProperties = {
+    backgroundColor: surfaces.acrylic,
+    // From styles/acrylicNoise.ts. Also drops MUI's dark elevation gradient, which clouds the tint.
+    backgroundImage: hc ? 'none' : 'var(--xt-acrylic-noise, none)',
+    border: `1px solid ${surfaces.glassBorder}`,
+    ...(!hc && {
+      backdropFilter: 'blur(80px)',
+      // Windows turns acrylic solid when transparency effects are off.
+      '@media (prefers-reduced-transparency: reduce)': {
+        backgroundColor: c.backgroundPaper,
+        backgroundImage: 'none',
+        backdropFilter: 'none',
+      },
+    }),
+  };
   return {
+    mixins: { acrylic },
     palette: {
       mode,
       surfaces,
-      ...(hc && {
-        divider: line,
-        action: { active: c.textPrimary },
-      }),
+      ...(hc && { divider: line }),
+      // MUI's light icons are 54% black, which reads far fainter than dark mode's.
+      ...((hc || mode === 'light') && { action: { active: c.textPrimary } }),
       primary: {
         main: c.primary,
       },
@@ -409,7 +446,8 @@ export const getBaseTheme = (
       },
       text: {
         primary: c.textPrimary,
-        ...(hc && { secondary: alpha(c.textPrimary, 0.85) }),
+        // MUI's light default is 60% (5.6:1); 72% matches dark mode's 8.7:1.
+        ...((hc || mode === 'light') && { secondary: alpha(c.textPrimary, hc ? 0.85 : 0.72) }),
       },
     },
     typography: {
@@ -514,14 +552,30 @@ export const getBaseTheme = (
         MuiOutlinedInput: {
           styleOverrides: { notchedOutline: { borderColor: line } },
         },
-        // A shadow doesn't show on a black page, so menus and dialogs get an edge.
-        MuiPopover: {
-          styleOverrides: { paper: { outline: `1px solid ${line}` } },
-        },
-        MuiDialog: {
-          styleOverrides: { paper: { outline: `1px solid ${line}` } },
-        },
       }),
+      // Popover's paper also covers menus and selects.
+      MuiPopover: { styleOverrides: { paper: acrylic } },
+      MuiDialog: { styleOverrides: { paper: acrylic } },
+      MuiAutocomplete: {
+        styleOverrides: {
+          // A freeSolo field with no suggestions opens an empty paper; its border shows as a line.
+          paper: { ...acrylic, '&:empty': { display: 'none' } },
+        },
+      },
+      MuiSnackbarContent: { styleOverrides: { root: { ...acrylic, color: c.textPrimary } } },
+      MuiTooltip: {
+        styleOverrides: {
+          tooltip: { ...acrylic, color: c.textPrimary },
+          arrow: { color: surfaces.acrylic },
+        },
+      },
+      // The docked drawers are part of the page; only the modal one floats.
+      MuiDrawer: {
+        styleOverrides: {
+          paper: ({ ownerState }: { ownerState: { variant?: string } }) =>
+            ownerState.variant === 'temporary' ? acrylic : {},
+        },
+      },
       MuiCssBaseline: {
         styleOverrides: {
           html: {

@@ -226,4 +226,18 @@ for (const t of [HIGH_CONTRAST_DARK, HIGH_CONTRAST_LIGHT]) {
   assert.equal(p.surfaces.glass, p.background.paper, `${t.name} glass is opaque`);
 }
 
+// Light mode on MUI's defaults was 5.6:1 for secondary text and 4.5:1 for icons.
+{
+  const p = getBaseTheme('light', AMETHYST).palette;
+  for (const page of [p.background.default, p.background.paper]) {
+    for (const [label, color] of Object.entries({
+      'secondary text': p.text.secondary,
+      icons: p.action?.active,
+    })) {
+      const ratio = getContrastRatio(over(String(color), page), page);
+      assert.ok(ratio >= 7, `light ${label} on ${page} is ${ratio.toFixed(2)}:1`);
+    }
+  }
+}
+
 console.log('theme.check.ts: ok');

@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { alpha, styled, useTheme } from '@mui/material/styles';
+import { alpha, getOverlayAlpha, styled, useTheme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import VolumeSlider from './VolumeSlider';
@@ -210,7 +210,11 @@ const QueueCounter = styled(ButtonBase, {
   fontWeight: 500,
   letterSpacing: 0.2,
   borderRadius: theme.shape.borderRadius,
-  color: active ? theme.palette.primary.main : alpha(theme.palette.text.primary, 0.38),
+  color: active
+    ? theme.palette.primary.main
+    : theme.palette.mode === 'light'
+      ? theme.palette.text.secondary
+      : alpha(theme.palette.text.primary, 0.38),
   '&:hover': { color: active ? theme.palette.primary.main : theme.palette.text.primary },
 }));
 
@@ -223,14 +227,21 @@ const PlayBarRoot = styled(Box, {
   position: 'relative',
 }));
 
+// Must match the Card's elevation below.
+const CARD_OVERLAY = alpha('#fff', Number(getOverlayAlpha(3)));
+
 const PlayerCard = styled(Grid, {
   shouldForwardProp: prop => prop !== 'isPhone',
 })<{ isPhone: boolean }>(({ isPhone, theme }) => ({
-  backdropFilter: 'blur(80px)',
-  width: '100%',
-  border: `${theme.palette.surfaces.glassBorder} 1px solid`,
-  ElectronCornerSmoothing: '100%',
+  ...theme.mixins.acrylic,
+  // Darker than menus and dialogs, which sit raised above the page.
   backgroundColor: theme.palette.surfaces.glass,
+  // The noise layer replaces a dark Card's white elevation overlay, so add it back.
+  ...(theme.palette.mode === 'dark' && {
+    backgroundImage: `${String(theme.mixins.acrylic.backgroundImage)}, linear-gradient(${CARD_OVERLAY}, ${CARD_OVERLAY})`,
+  }),
+  width: '100%',
+  ElectronCornerSmoothing: '100%',
   // The border alone is too faint in light mode to separate the bar from the page.
   boxShadow: theme.shadows[8],
   // On phones the root drops its side padding, so the card sits flush against the

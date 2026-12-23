@@ -88,8 +88,8 @@ async function runCheck(): Promise<void> {
     const res = await fetch(beta ? `${API}/releases?per_page=20` : `${API}/releases/latest`, {
       headers: HEADERS,
     });
-    // 404: no stable release yet.
-    if (res.status === 404) return setStatus({ state: 'up-to-date' });
+    // 404 on stable: no release yet. An empty beta list isn't a 404, so there the repo is gone.
+    if (res.status === 404 && !beta) return setStatus({ state: 'up-to-date' });
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
     const body = await res.json();
     const release = newestRelease(Array.isArray(body) ? body : [body], beta);

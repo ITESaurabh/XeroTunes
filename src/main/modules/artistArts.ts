@@ -3,9 +3,12 @@ import fs from 'fs';
 import { markArtistLookedUp, saveArtistProfile } from '../db/artists';
 import { ARTIST_ART_DIR } from '../../config/core_config';
 
+// The artist page waits on this, and a silent server holds a request for minutes.
+const TIMEOUT_MS = 10_000;
+
 async function downloadImageToLocal(url: string, localPath: string): Promise<string | null> {
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!response.ok) return null;
     const arrayBuffer = await response.arrayBuffer();
     fs.writeFileSync(localPath, Buffer.from(arrayBuffer));
@@ -32,7 +35,9 @@ export async function fetchArtistProfileImage(
 
   // Throws on network failure rather than returning null, so the sweep can tell
   // "offline" from "no such artist" and not stamp the whole library as tried.
-  const response = await fetch(`https://www.theaudiodb.com/api/v1/json/123/search.php?s=${encoded}`);
+  const response = await fetch(`https://www.theaudiodb.com/api/v1/json/123/search.php?s=${encoded}`, {
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
   if (!response.ok) throw new Error(`TheAudioDB search failed: ${response.status}`);
 
   type Images = { strArtistThumb?: string; strArtistFanart?: string; strArtistLogo?: string };

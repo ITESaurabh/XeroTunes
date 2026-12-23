@@ -94,6 +94,8 @@ const ImagePreviewDialog: React.FC<ImagePreviewDialogProps> = ({
           justifyContent: 'center',
           backgroundColor: 'transparent',
           background: 'rgba(0, 0, 0, 0)',
+          // A lightbox, not a surface: it drops the acrylic every dialog gets.
+          backdropFilter: 'none',
           boxShadow: 'none',
           border: 'none',
           overflow: 'visible',

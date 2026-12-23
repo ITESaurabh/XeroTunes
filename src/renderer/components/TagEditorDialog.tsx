@@ -262,6 +262,9 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
   const { invokeEventToMainProcess, sendEventToMainProcess } = useIpc();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  // Callers unmount this on close, so the exit plays before they're told.
+  const [closing, setClosing] = useState(false);
+  const close = useCallback(() => setClosing(true), []);
 
   const { data: libraryGenres } = useQuery({
     queryKey: [QUERY_KEYS.ALL_GENRES],
@@ -531,7 +534,7 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
       }
       await queryClient.invalidateQueries();
       setSaving(false);
-      onClose();
+      close();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setSaving(false);
@@ -549,7 +552,7 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
     selectedTracks,
     invokeEventToMainProcess,
     queryClient,
-    onClose,
+    close,
   ]);
 
   const busy = loading || saving;
@@ -579,9 +582,9 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
 
   const openStudio = useCallback(() => {
     if (!studioTrack) return;
-    onClose();
+    close();
     navigate(`/lyric-studio/${studioTrack.Id}`);
-  }, [studioTrack, onClose, navigate]);
+  }, [studioTrack, close, navigate]);
 
   const oneTrack = mode === 'track' && selectedTracks.length === 1 ? selectedTracks[0] : null;
 
@@ -614,14 +617,15 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
       : 'Open in Tag Manager';
 
   const openTagManager = useCallback(() => {
-    onClose();
+    close();
     sendEventToMainProcess('open-tag-manager', { trackIds: lookupIds });
-  }, [lookupIds, onClose, sendEventToMainProcess]);
+  }, [lookupIds, close, sendEventToMainProcess]);
 
   return (
     <AppDialog
-      open={open}
-      onClose={busy ? () => undefined : onClose}
+      open={open && !closing}
+      onClose={busy ? () => undefined : close}
+      onExited={onClose}
       title={mode === 'album' ? 'Edit Album Tags' : 'Edit Tags'}
       headerAction={
         <Stack direction="row" alignItems="center" spacing={0.5}>
@@ -653,7 +657,7 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
               </IconButton>
             </span>
           </Tooltip>
-          <IconButton onClick={onClose} size="small" disabled={busy}>
+          <IconButton onClick={close} size="small" disabled={busy}>
             <Icon icon={dismiss24Regular} width={20} />
           </IconButton>
         </Stack>
@@ -676,7 +680,7 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
               </span>
             </Tooltip>
           )}
-          <Button onClick={onClose} disabled={saving}>
+          <Button onClick={close} disabled={saving}>
             Cancel
           </Button>
           <Button

@@ -1,22 +1,11 @@
 import React, { useContext, useEffect, useCallback } from 'react';
-import {
-  Box,
-  Button,
-  Container,
-  Grid,
-  Collapse,
-  LinearProgress,
-  Theme,
-  Typography,
-  useMediaQuery,
-} from '@mui/material';
+import { Container, Grid, Collapse, LinearProgress, Typography } from '@mui/material';
 import { useNavigate, useLocation, useParams } from 'react-router';
-import { Icon } from '@iconify/react';
 import genresIcon from '@iconify/icons-fluent/guitar-24-filled';
-import playIcon from '@iconify/icons-fluent/play-24-filled';
 import { motion } from 'motion/react';
 import { useQuery } from '@tanstack/react-query';
 import ArtistCell from '../components/ArtistCell';
+import CollectionHeader from '../components/CollectionHeader';
 import Empty from '../components/Empty';
 import LibraryTable, {
   TableColumn,
@@ -32,7 +21,6 @@ import { QUERY_KEYS } from '../constants/queryKeys';
 import { useLeaveWhenEmpty } from '../utils/useLeaveWhenEmpty';
 import { useScrollHidePlayerBar } from '../utils/useScrollHidePlayerBar';
 import { useScrollRestoration } from '../utils/useScrollRestoration';
-import { artPlaceholderSx, detailBannerBg } from '../styles/listSx';
 import { formatDuration } from '../utils/formatDuration';
 
 const columns: TableColumn<Track>[] = [
@@ -76,21 +64,12 @@ const columns: TableColumn<Track>[] = [
 
 const GenreDetail: React.FC = () => {
   const { genreId } = useParams<{ genreId: string }>();
-  const isPhone = useMediaQuery((theme: Theme) => theme.breakpoints.down('md'));
   const { invokeEventToMainProcess } = useIpc();
   const { dispatch, state } = useContext(store);
   const navigate = useNavigate();
   const location = useLocation();
   const scrollHide = useScrollHidePlayerBar();
   const { initialScrollOffset, saveScrollPosition } = useScrollRestoration(location.pathname);
-
-  const handleScroll = useCallback(
-    (args: { scrollOffset: number }) => {
-      saveScrollPosition(args.scrollOffset);
-      scrollHide(args);
-    },
-    [saveScrollPosition, scrollHide]
-  );
 
   const {
     data: allSongs = [] as Track[],
@@ -107,6 +86,14 @@ const GenreDetail: React.FC = () => {
 
   const listRef = React.useRef<LibraryTableHandle | null>(null);
   const { rows: songs, view } = useLibraryTable(allSongs, columns);
+
+  const handleScroll = useCallback(
+    (args: { scrollOffset: number }) => {
+      saveScrollPosition(args.scrollOffset);
+      scrollHide(args);
+    },
+    [saveScrollPosition, scrollHide]
+  );
   const { selectedIds, selected, toggleAll, clear, replace } = useTrackSelection(songs);
   const { openTrackMenu, trackMenu } = useTrackMenu();
   const [editTracks, setEditTracks] = React.useState<EditableTrack[] | null>(null);
@@ -154,60 +141,13 @@ const GenreDetail: React.FC = () => {
       item
       sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
     >
-      {/* Genre header */}
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 2,
-          px: { xs: 2, md: 4 },
-          py: 2,
-          mx: { xs: 1, md: 2 },
-          mt: 2,
-          borderRadius: 1,
-          background: detailBannerBg,
-          flexShrink: 0,
-        }}
-      >
-        <Box
-          sx={{
-            ...artPlaceholderSx,
-            width: isPhone ? 56 : 80,
-            height: isPhone ? 56 : 80,
-            borderRadius: 1,
-            flexShrink: 0,
-          }}
-        >
-          <Box component="span" sx={{ display: 'flex' }}>
-            <Icon icon={genresIcon} height={isPhone ? '1.75rem' : '2.5rem'} />
-          </Box>
-        </Box>
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Typography
-            variant="caption"
-            sx={{ color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 1 }}
-          >
-            Genre
-          </Typography>
-          <Typography variant="h5" noWrap sx={{ fontWeight: 800, lineHeight: 1.1, mt: 0.25 }}>
-            {genreName}
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
-            {songs.length} {songs.length === 1 ? 'song' : 'songs'}
-          </Typography>
-          {songs.length > 0 && (
-            <Button
-              onClick={() => handlePlayAll(0)}
-              variant="contained"
-              size="small"
-              startIcon={<Icon icon={playIcon} />}
-              sx={{ mt: 1 }}
-            >
-              Play All
-            </Button>
-          )}
-        </Box>
-      </Box>
+      <CollectionHeader
+        kind="Genre"
+        title={genreName}
+        songs={songs}
+        icon={genresIcon}
+        onPlayAll={() => handlePlayAll(0)}
+      />
 
       <Container
         maxWidth={false}

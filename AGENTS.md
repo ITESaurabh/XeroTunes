@@ -69,8 +69,9 @@ Run `yarn lint`, `yarn typecheck` and `yarn test` before calling work done.
 - Check ports 3456 and 9222 before starting the app. If the owner's app holds
   them, don't start a second one (it deletes the running app's `.webpack/`
   output) and don't drive 9222, which is their live window.
-- From a shell, start it with `NODE_ENV=development yarn start`, or better-sqlite3
-  gets bundled and the app fails to load it.
+- `yarn start` sets `NODE_ENV=development`, which keeps better-sqlite3 out of the
+  bundle. Without it, the first rebuild after a save drops the path to the native
+  module, and every scan fails until a restart.
 - Restore and factory reset relaunch the app. Under `yarn start` that ends Forge
   and leaves an Electron with no dev server; kill it and start again.
 

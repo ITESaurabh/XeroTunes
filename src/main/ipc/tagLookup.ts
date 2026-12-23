@@ -354,7 +354,9 @@ export function registerTagLookupIpc(
         }).catch(() => null);
         if (!res) return { status: net.isOnline() ? 'error' : 'offline' };
         if (res.status === 404) continue;
-        if (!res.ok) return { status: 'error' };
+        // A service that has shut down tends to answer with a web page.
+        if (!res.ok || !res.headers.get('content-type')?.startsWith('image/'))
+          return { status: 'error' };
         const file = path.join(os.tmpdir(), `xerotunes-cover-${payload.releaseId}.jpg`);
         await fs.promises.writeFile(file, Buffer.from(await res.arrayBuffer()));
         return { status: 'ok', path: file };

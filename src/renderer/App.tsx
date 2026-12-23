@@ -19,6 +19,7 @@ import { confirmNavigation } from './utils/navGuard';
 import { APP_DISPLAY_NAME } from '../config/constants';
 import { CHANNEL } from '../config/channel';
 import ChangelogDialog from './components/ChangelogDialog';
+import './styles/acrylicNoise';
 
 const queryClient = new QueryClient({
   defaultOptions: {

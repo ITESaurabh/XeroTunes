@@ -12,7 +12,6 @@ import {
   Typography,
   styled,
   useMediaQuery,
-  useTheme,
 } from '@mui/material';
 import type { Theme } from '@mui/material/styles';
 import { AnimatePresence, motion } from 'motion/react';
@@ -133,7 +132,6 @@ type Tab = 'edit' | 'sync';
 export default function LyricStudio() {
   const { trackId } = useParams();
   const navigate = useNavigate();
-  const theme = useTheme();
   const isPhone = useMediaQuery(({ breakpoints }: Theme) => breakpoints.down('md'));
   const { state, dispatch } = useContext(store);
   const confirm = useConfirm();
@@ -611,12 +609,7 @@ export default function LyricStudio() {
                 paddingTop: TITLEBAR_H,
                 width: '100%',
                 maxWidth: DRAWER_WIDTH,
-                backgroundColor:
-                  theme.palette.mode === 'dark'
-                    ? theme.palette.surfaces.control
-                    : theme.palette.background.paper,
                 overflow: 'hidden',
-                borderRight: 'none',
               },
             }}
           >

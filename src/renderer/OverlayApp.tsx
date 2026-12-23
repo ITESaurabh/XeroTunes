@@ -3,6 +3,7 @@ import { alpha, createTheme, darken } from '@mui/material';
 import { DEFAULT_AA } from '../config/constants';
 import { getBaseTheme } from '../config/theme';
 import { getActiveTheme, getThemeSettings } from './utils/LocStoreUtil';
+import './styles/acrylicNoise';
 
 const { ipcRenderer } = window.require('electron');
 
@@ -117,16 +118,16 @@ const OverlayApp: React.FC = () => {
             : {
                 bottom: 10,
                 right: 10,
-                background: alpha(palette.background.default, 0.9),
-                border: `1px solid ${alpha(palette.text.primary, 0.1)}`,
+                // backdrop-filter has nothing to blur in a transparent window, so stay near opaque.
+                backgroundColor: alpha(palette.background.default, 0.9),
+                backgroundImage: 'var(--xt-acrylic-noise, none)',
+                border: `1px solid ${palette.surfaces.glassBorder}`,
                 borderRadius: 12,
                 boxShadow: '0 2px 10px rgba(0,0,0,0.85)',
                 /* Slide-in from the right edge */
                 transform: visible ? 'translateX(0)' : 'translateX(calc(100% + 20px))',
                 opacity: visible ? 1 : 0,
                 transition: 'transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease',
-                backdropFilter: 'blur(40px) saturate(180%)',
-                WebkitBackdropFilter: 'blur(40px) saturate(180%)',
               }),
         }}
       >

@@ -410,9 +410,6 @@ function createWindow() {
         miniWin.on('closed', () => {
           if (!mainWin || mainWin.isDestroyed()) app.quit();
         });
-        ipcMain.on('add-track', (_e, message) => {
-          miniWin!.webContents.send('play-mini', message);
-        });
         miniWin
           .loadURL(MINI_PLAYER_WEBPACK_ENTRY)
           .catch(err => console.error('[mini-player] Load failed:', err));

@@ -630,12 +630,13 @@ async function handleScanRequest({ data }) {
 
   console.log(`Starting music scan worker (mode: ${mode || 'basic'})...`);
 
-  const dbPath = path.join(config.APP_CONF_FOLDER, 'data.db');
-  const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
-  const supportedFileTypes = SUPPORTED_EXTENSIONS;
-
+  // Opened inside the try: Electron only warns on an unhandled rejection, so the worker would hang.
   try {
+    const dbPath = path.join(config.APP_CONF_FOLDER, 'data.db');
+    const db = new Database(dbPath);
+    db.pragma('journal_mode = WAL');
+    const supportedFileTypes = SUPPORTED_EXTENSIONS;
+
     let result;
     if (mode === 'files') {
       result = await runFileScan(db, data.files || [], config);

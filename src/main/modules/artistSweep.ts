@@ -1,8 +1,10 @@
+import { net } from 'electron';
 import { PendingArtist, pendingArtists } from '../db/artists';
 import { fetchArtistProfileImage } from './artistArts';
 
 const FETCH_DELAY_MS = 3000;
 const FAILURE_RETRY_MS = 60_000;
+const MAX_FAILURE_WAIT_MS = 6 * 60 * 60_000;
 const IDLE_RESCAN_MS = 10 * 60_000;
 const BATCH_SIZE = 200;
 
@@ -44,6 +46,7 @@ export function startArtistSweep({ isEnabled, onFetched }: SweepOptions): void {
   void (async () => {
     let queue: PendingArtist[] = [];
     let consecutiveFailures = 0;
+    let onlineFailures = 0;
 
     for (;;) {
       if (!isEnabled()) {
@@ -64,6 +67,7 @@ export function startArtistSweep({ isEnabled, onFetched }: SweepOptions): void {
       try {
         onFetched(artist.Id, await fetchArtistProfileImage(artist.Name, undefined, artist.Id));
         consecutiveFailures = 0;
+        onlineFailures = 0;
         await wait(FETCH_DELAY_MS);
       } catch {
         // Retry in place while the failure still looks transient (offline), then
@@ -71,7 +75,11 @@ export function startArtistSweep({ isEnabled, onFetched }: SweepOptions): void {
         consecutiveFailures += 1;
         if (consecutiveFailures < 3) queue.unshift(artist);
         else consecutiveFailures = 0;
-        await wait(FAILURE_RETRY_MS);
+        // Failing while online can mean TheAudioDB is gone or revoked the key, so back off.
+        // ponytail: isOnline() is also true on a network with no internet, so the wait grows there
+        // too; reset on reconnect if that matters.
+        if (net.isOnline()) onlineFailures += 1;
+        await idle(Math.min(FAILURE_RETRY_MS * 2 ** onlineFailures, MAX_FAILURE_WAIT_MS));
       }
     }
   })();

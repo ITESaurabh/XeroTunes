@@ -154,7 +154,11 @@ function SearchBox(props: {
           sx={{ zIndex: 1400, width: 520 }}
         >
           <FloatingScrollbar targetRef={popRef} />
-          <Paper ref={popRef} elevation={8} sx={{ mt: 0.5, maxHeight: 440, overflow: 'auto' }}>
+          <Paper
+            ref={popRef}
+            elevation={8}
+            sx={theme => ({ ...theme.mixins.acrylic, mt: 0.5, maxHeight: 440, overflow: 'auto' })}
+          >
             <Typography variant="caption" color="text.secondary" component="div" sx={{ p: 1.5 }}>
               {head}
             </Typography>

@@ -7,6 +7,7 @@ import MiniPlayerView from './views/MiniPlayer/MiniPlayerView';
 import { getBaseTheme } from '../config/theme';
 import { IpcProvider } from './state/ipc';
 import './styles/mini_player.scss';
+import './styles/acrylicNoise';
 
 const root = createRoot(document.getElementById('app')!);
 

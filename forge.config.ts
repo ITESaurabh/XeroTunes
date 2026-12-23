@@ -193,17 +193,11 @@ const config: ForgeConfig = {
             html: './src/index.html',
             js: './src/renderer.ts',
             name: 'main_window',
-            preload: {
-              js: './src/preload.ts',
-            },
           },
           {
             html: './src/mini_player.html',
             js: './src/mini_player_renderer.ts',
             name: 'mini_player',
-            preload: {
-              js: './src/preload.ts',
-            },
           },
           {
             html: './src/tag_manager.html',

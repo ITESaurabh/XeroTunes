@@ -152,8 +152,6 @@ export function clampWindowScale(value: unknown): number {
   return n;
 }
 
-export type SettingsKey = keyof AppSettings;
-
 /** Individually resettable pieces of app state. 'localState' is cleared renderer-side. */
 export type ResetTarget =
   | 'localState'

@@ -101,9 +101,6 @@ export const shortcutParts = (shortcut: ShortcutKeys): string[] => {
   return parts;
 };
 
-/** Display form, e.g. "Ctrl+K". */
-export const formatShortcut = (shortcut: ShortcutKeys): string => shortcutParts(shortcut).join('+');
-
 export interface ShortcutDefinition {
   key: string;
   ctrl?: boolean;

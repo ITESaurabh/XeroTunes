@@ -455,14 +455,6 @@ export function registerSettingsIpc() {
     }
     event.returnValue = true;
   });
-  ipcMain.on('reset-onboarding', event => {
-    try {
-      if (fs.existsSync(FIRSTRUN_FILE)) fs.unlinkSync(FIRSTRUN_FILE);
-    } catch (error) {
-      console.warn('Failed to remove firstrun file:', error);
-    }
-    event.returnValue = true;
-  });
   // Fresh installs have no firstrun file, so they never get the notice. Files written
   // before this have only `version`, the one onboarding ran on.
   ipcMain.handle('take-update-notice', () => {
@@ -870,15 +862,6 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     if (process.platform === 'darwin' && mainWin && !mainWin.isDestroyed()) {
       mainWin.setWindowButtonVisibility(visible);
     }
-  });
-  ipcMain.on('show-dialog', (e, payload) => {
-    const { title } = payload;
-    void dialog.showMessageBox({
-      title: title,
-      buttons: ['Dismiss'],
-      type: 'warning',
-      message: 'Application is not responding…',
-    });
   });
 
   // ── Thumbnail toolbar (Windows taskbar media controls) ──────────────────────

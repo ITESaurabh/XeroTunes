@@ -7,12 +7,16 @@ import { startArtistSweep, wakeArtistSweep } from '../modules/artistSweep';
 import { ARTIST_ART_DIR } from '../../config/core_config';
 
 /** A miss is only retried when the user asks, so an answered artist never refetches. */
-async function resolveDetailArt(artist: artists.ArtistRow): Promise<string | null> {
+async function resolveDetailArt(
+  artist: artists.ArtistRow,
+  fetchAllowed: boolean
+): Promise<string | null> {
   if (artist.ProfileImgUri || artist.ArtistFetchedAt) {
     const localPath = path.join(ARTIST_ART_DIR, `${artist.Id}.jpg`);
     if (fs.existsSync(localPath)) return localPath;
     return artist.ProfileImgUri;
   }
+  if (!fetchAllowed) return null;
   try {
     return await fetchArtistProfileImage(artist.Name, undefined, artist.Id);
   } catch {
@@ -45,7 +49,7 @@ export function registerArtistIpc(
   ipcMain.handle('get-artist-detail', async (e, { artistId }) => {
     const artist = artists.getArtist(artistId);
     if (!artist) return null;
-    const profilePath = await resolveDetailArt(artist);
+    const profilePath = await resolveDetailArt(artist, isFetchingEnabled());
     return {
       Id: artist.Id,
       Name: artist.Name,
@@ -59,7 +63,7 @@ export function registerArtistIpc(
   ipcMain.handle('get-album-artist-detail', async (e, { artistId }) => {
     const artist = artists.getArtist(artistId);
     if (!artist) return null;
-    const profilePath = await resolveDetailArt(artist);
+    const profilePath = await resolveDetailArt(artist, isFetchingEnabled());
     return {
       Id: artist.Id,
       Name: artist.Name,
@@ -68,27 +72,6 @@ export function registerArtistIpc(
       SongCount: artists.countAlbumArtistSongs(artistId),
       AlbumCount: artists.countAlbumArtistAlbums(artistId),
     };
-  });
-
-  ipcMain.handle('fetch-artist-profile-image', async (e, { artistId }) => {
-    if (!artistId || typeof artistId !== 'number') return null;
-    const artist = artists.getArtist(artistId);
-    if (!artist || !artist.Name) return null;
-
-    const existingUri = artist.ProfileImgUri?.trim() ? artist.ProfileImgUri : null;
-    if (existingUri) {
-      const isRemote = existingUri.startsWith('http://') || existingUri.startsWith('https://');
-      if (isRemote || fs.existsSync(existingUri)) return existingUri;
-    }
-
-    const localPath = path.join(ARTIST_ART_DIR, `${artistId}.jpg`);
-    if (fs.existsSync(localPath)) return localPath;
-
-    try {
-      return await fetchArtistProfileImage(artist.Name, undefined, artistId);
-    } catch {
-      return null;
-    }
   });
 
   ipcMain.handle('force-fetch-artist-profile-image', async (e, { artistId }) => {

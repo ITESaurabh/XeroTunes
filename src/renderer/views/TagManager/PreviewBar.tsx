@@ -105,7 +105,9 @@ export default function PreviewBar({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 24, opacity: 0 }}
             transition={DRILL}
-            sx={{
+            sx={theme => ({
+              ...theme.mixins.acrylic,
+              backgroundColor: theme.palette.surfaces.glass,
               flexShrink: 0,
               mx: 1,
               mb: 1,
@@ -115,12 +117,8 @@ export default function PreviewBar({
               px: 1.5,
               py: 1,
               borderRadius: 0.5,
-              border: '1px solid',
-              borderColor: theme => theme.palette.surfaces.glassBorder,
-              bgcolor: theme => theme.palette.surfaces.glass,
-              backdropFilter: 'blur(80px)',
-              boxShadow: theme => theme.shadows[8],
-            }}
+              boxShadow: theme.shadows[8],
+            })}
           >
             <TransportRow>
               <ControlButton

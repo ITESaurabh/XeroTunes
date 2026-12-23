@@ -26,3 +26,16 @@ export const toMediaSrc = (uriOrPath: string): string =>
   /^[a-z][a-z0-9+.-]*:\/\//i.test(uriOrPath)
     ? uriOrPath
     : `file:///${uriOrPath.replace(/\\/g, '/').replace(/^\/+/, '')}`;
+
+/** Dedupes by album, not path: art is also saved per track, so one album can have several paths. */
+export function pickCovers(songs: readonly Record<string, unknown>[], max: number): string[] {
+  const byAlbum = new Map<unknown, string>();
+  for (const s of songs) {
+    if (byAlbum.size === max) break;
+    const art = s.AlbumArt;
+    if (typeof art !== 'string' || !art) continue;
+    const key = s.AlbumId ?? art;
+    if (!byAlbum.has(key)) byAlbum.set(key, art);
+  }
+  return [...byAlbum.values()];
+}

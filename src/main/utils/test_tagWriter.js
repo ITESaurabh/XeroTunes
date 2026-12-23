@@ -203,6 +203,15 @@ async function main() {
   const sniffed = await parseFile(legacy);
   assert.strictEqual(sniffed.common.picture[0].format, 'image/png');
 
+  // A web page saved as a cover: the write fails and the file keeps its tags and cover.
+  const page = path.join(dir, 'cover-page.jpg');
+  fs.writeFileSync(page, '<!DOCTYPE html><html><body>Gone</body></html>');
+  assert.throws(() => writeTags(legacy, { comment: 'junk', artPath: page }), /isn't a JPEG/);
+  const kept = await parseFile(legacy);
+  assert.strictEqual(kept.common.picture.length, 1);
+  assert.strictEqual(kept.common.picture[0].format, 'image/png');
+  assert.strictEqual(kept.common.comment[0].text, CJK, 'nothing else is written either');
+
   // WAV: Windows Explorer reads only the RIFF INFO list, only after the audio, in
   // its code page with a closing NUL, and album and track from IPRD and ITRK.
   const wav = path.join(dir, 'sample.wav');

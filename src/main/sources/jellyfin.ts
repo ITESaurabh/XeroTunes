@@ -6,7 +6,6 @@
 // differs between them in the Flavour, not in branches here.
 
 import crypto from 'crypto';
-import fs from 'fs';
 import type {
   ConnectInput,
   ConnectResult,
@@ -490,18 +489,6 @@ export function imageUrl(
   if (options.token) params.set('api_key', options.token);
   const qs = params.toString();
   return `${baseUrl}/Items/${encodeURIComponent(itemId)}/Images/${type}${qs ? '?' + qs : ''}`;
-}
-
-export async function downloadImage(url: string, destPath: string): Promise<boolean> {
-  try {
-    const res = await fetchWithTimeout(url, { timeoutMs: 15000 });
-    if (!res.ok) return false;
-    const arrayBuffer = await res.arrayBuffer();
-    fs.writeFileSync(destPath, Buffer.from(arrayBuffer));
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function ticksToSeconds(ticks?: number | null): number | null {

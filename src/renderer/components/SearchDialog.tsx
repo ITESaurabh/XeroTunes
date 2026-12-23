@@ -486,7 +486,7 @@ export default function SearchDialog() {
         direction="row"
         alignItems="center"
         spacing={2}
-        sx={{ p: 1.5, backgroundColor: (theme: Theme) => theme.palette.background.paper }}
+        sx={{ p: 1.5 }}
       >
         <TextField
           inputRef={ref}
@@ -530,10 +530,7 @@ export default function SearchDialog() {
       </Stack>
       <DialogContent
         dividers={!!searchQuery}
-        sx={{
-          backgroundColor: (theme: Theme) => theme.palette.background.paper,
-          p: 0,
-        }}
+        sx={{ p: 0 }}
       >
         <Collapse in={!searchQuery} timeout={{ enter: 1000, exit: 500 }}>
           <Box sx={{ p: 3, textAlign: 'center', flex: 1 }}>

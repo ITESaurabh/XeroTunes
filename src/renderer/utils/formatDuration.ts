@@ -7,6 +7,17 @@ export function formatDuration(seconds: unknown): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+/** As "1 hr 5 min" or "12 min". */
+export function formatTotalDuration(songs: readonly Record<string, unknown>[]): string {
+  const total = songs.reduce<number>(
+    (acc, s) => acc + (typeof s.Duration === 'number' && s.Duration > 0 ? s.Duration : 0),
+    0
+  );
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  return h > 0 ? `${h} hr ${m} min` : `${m} min`;
+}
+
 /** Dates stored as epoch millis; anything else renders as blank. */
 export function formatDate(val: unknown): string {
   if (!val || typeof val !== 'number') return '';

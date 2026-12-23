@@ -1,7 +1,6 @@
 import { IDENTITY } from './channel';
 
 export const APP_NAME = 'XeroTunes';
-export const APP_VERSION: string | undefined = process.env.REACT_APP_VERSION;
 export const APP_EDITION = IDENTITY.label;
 export const APP_DISPLAY_NAME = IDENTITY.productName;
 export const ORG_NAME = 'ITE-Dojo';
@@ -9,7 +8,6 @@ export const ORG_SITE = 'https://github.com/ITE-Dojo';
 export const REPO_URL = 'https://github.com/ITESaurabh/XeroTunes';
 export const SITE_URL = 'https://xerotunes.com';
 export const DISCORD_URL = 'https://discord.gg/DaKyJ3q9rF';
-export const SESSION_TIME = 30; // days
 export const MOST_PLAYED_MIN_PLAYS = 10;
 export type ScanMode = 'basic' | 'full' | 'artists' | 'files' | 'sync' | 'quick';
 
@@ -28,7 +26,6 @@ export function isTaggable(filePath: string): boolean {
 export const OS_WINDOWS = 'Windows_NT';
 export const OS_LINUX = 'Linux';
 export const OS_MAC = 'Darwin';
-export const IS_DEV_MODE = process.env.NODE_ENV === 'development';
 
 export const DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID;
 

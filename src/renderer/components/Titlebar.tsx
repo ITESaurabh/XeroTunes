@@ -243,12 +243,7 @@ const Titlebar = memo(({ minimal = false, title, transparent = false }: Titlebar
               paddingTop: '32px',
               width: '100%',
               maxWidth: 320,
-              backgroundColor:
-                theme.palette.mode === 'dark'
-                  ? theme.palette.surfaces.control
-                  : theme.palette.background.paper,
               overflow: 'hidden',
-              borderRight: 'none',
             },
           }}
           onClose={() => dispatch({ type: 'SET_MENU_EXPANDED', payload: false })}

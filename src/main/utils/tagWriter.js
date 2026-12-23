@@ -255,11 +255,13 @@ function writeTags(filePath, fields) {
         tag.pictures = [];
       } else {
         const picture = Picture.fromPath(fields.artPath);
+        const mime = sniffImageMime(picture.data.toByteArray());
+        // Before the save, so a web page from a lookup never replaces the file's cover.
+        if (!mime) throw new Error("The cover isn't a JPEG, PNG, GIF, BMP or WebP image");
         picture.type = PictureType.FrontCover;
         // fromPath uses the file name, which for a copied cover is a temp path.
         picture.description = 'Cover';
-        const mime = sniffImageMime(picture.data.toByteArray());
-        if (mime) picture.mimeType = mime;
+        picture.mimeType = mime;
         tag.pictures = [picture];
       }
     }

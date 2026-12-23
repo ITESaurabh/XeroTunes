@@ -54,17 +54,8 @@ function readQueueState(): QueueState | null {
   }
 }
 
-function writeQueueState(state: QueueState | null): void {
-  if (state === null) {
-    localStorage.removeItem(QUEUE_STATE_KEY);
-  } else {
-    localStorage.setItem(QUEUE_STATE_KEY, JSON.stringify(state));
-  }
-}
-
-export function resetApp(): void {
-  ipcRenderer.sendSync('write-app-settings-sync', DEFAULT_APP_SETTINGS);
-  writeQueueState(null);
+function writeQueueState(state: QueueState): void {
+  localStorage.setItem(QUEUE_STATE_KEY, JSON.stringify(state));
 }
 
 export function getOnboardingComplete(): boolean {
@@ -79,14 +70,6 @@ export function getOnboardingComplete(): boolean {
 export function completeOnboarding(meta?: { skipped?: boolean }): void {
   try {
     ipcRenderer.sendSync('complete-onboarding', meta ?? {});
-  } catch {
-    /* ignore */
-  }
-}
-
-export function resetOnboarding(): void {
-  try {
-    ipcRenderer.sendSync('reset-onboarding');
   } catch {
     /* ignore */
   }

@@ -36,11 +36,9 @@ import { AnimatePresence, motion } from 'motion/react';
 export const navItemSx: SxProps<Theme> = {
   borderRadius: (theme: Theme) => theme.shape.borderRadius,
   mb: 1,
-  // MUI's default selected state is a neutral grey wash, which turns muddy
-  // over a tinted surface. Tint with the primary so the active item reads.
+  // Label stays neutral: accent text on the accent tint is too much of one colour.
   '&.Mui-selected, &.Mui-selected:hover': {
     bgcolor: 'surfaces.selection',
-    color: 'primary.main',
   },
 };
 
@@ -61,7 +59,6 @@ const MenuTooltip = styled(({ className, ...props }: TooltipProps) => (
   <Tooltip {...props} classes={{ popper: className }} />
 ))(({ theme }) => ({
   [`& .${tooltipClasses.tooltip}`]: {
-    backgroundColor: theme.palette.background.paper,
     color: theme.palette.text.primary,
     boxShadow: theme.shadows[1],
     fontSize: 16,
@@ -128,6 +125,11 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
           overflow: 'auto',
           overflowX: 'hidden',
           p: 1,
+          pt: 0,
+          // Keeps an item focused by keyboard clear of the search bar and both fades.
+          scrollPadding: '64px 0 16px',
+          // A mask on the phone sheet: the blur strips below show as grey bands on its acrylic.
+          ...(tempDrawer && { maskImage: 'linear-gradient(to top, transparent, black 16px)' }),
           '& ul': { padding: 0 },
           '&::-webkit-scrollbar': { display: 'none' },
           msOverflowStyle: 'none',
@@ -137,8 +139,27 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
         <ListSubheader
           disableGutters
           sx={{
-            borderRadius: 100,
-            backgroundColor: 'background.default',
+            // Plus 7px under the title bar's logo, this matches the 16px below the bar. As list
+            // padding it would push the pinned bar down too.
+            mt: '9px',
+            backgroundColor: 'transparent',
+            // Fades items behind the bar. Ends at the first item, so it shows only on scroll.
+            ...(!tempDrawer && {
+              '&::before': {
+                content: '""',
+                position: 'absolute',
+                inset: '0 -8px -16px',
+                zIndex: -1,
+                pointerEvents: 'none',
+                bgcolor: theme => alpha(theme.palette.background.default, 0.8),
+                backdropFilter: 'blur(6px)',
+                maskImage: 'linear-gradient(to top, transparent, black 16px)',
+                '@media (prefers-reduced-transparency: reduce)': {
+                  bgcolor: 'background.default',
+                  backdropFilter: 'none',
+                },
+              },
+            }),
           }}
         >
           <SearchBar
@@ -164,7 +185,26 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
           );
         })}
       </List>
-      <List sx={{ flexShrink: 0, p: 1, overflow: 'hidden' }}>
+      {/* Fades items out above Settings; the list's last 16px are empty, so the last item clears
+          it. A mask on the list would stop the search bar's blur from seeing the items. */}
+      {!tempDrawer && (
+        <Box
+          sx={{
+            flexShrink: 0,
+            height: 16,
+            mt: '-16px',
+            position: 'relative',
+            zIndex: 1,
+            pointerEvents: 'none',
+            bgcolor: 'background.default',
+            backdropFilter: 'blur(6px)',
+            maskImage: 'linear-gradient(to bottom, transparent, black)',
+            '@media (prefers-reduced-transparency: reduce)': { backdropFilter: 'none' },
+          }}
+        />
+      )}
+      {/* No bottom padding: Settings' own 8px margin already matches the gap above it. */}
+      <List sx={{ flexShrink: 0, p: 1, pb: 0, overflow: 'hidden' }}>
         {/* Scan progress banner */}
         <AnimatePresence>
           {isScanningLibrary && (
@@ -306,11 +346,8 @@ function CustomLink({ item, stat, showStat, menuExpanded, disabled, ...props }: 
                 px: 1,
                 py: 0.25,
                 borderRadius: 10,
-                bgcolor: theme =>
-                  match
-                    ? alpha(theme.palette.primary.main, 0.18)
-                    : alpha(theme.palette.text.primary, 0.07),
-                color: match ? 'primary.main' : 'text.secondary',
+                bgcolor: theme => alpha(theme.palette.text.primary, 0.07),
+                color: match ? 'text.primary' : 'text.secondary',
                 fontWeight: 600,
                 minWidth: 24,
                 textAlign: 'center',

@@ -105,13 +105,14 @@ const TimeRow = styled(Box)({
   marginTop: -4,
 });
 
-const TimeText = styled(Typography)({
+const TimeText = styled(Typography)(({ theme }) => ({
   fontSize: '0.75rem',
-  opacity: 0.38,
+  // 38% black on the light glass is 2.7:1.
+  ...(theme.palette.mode === 'light' ? { color: theme.palette.text.secondary } : { opacity: 0.38 }),
   fontWeight: 500,
   letterSpacing: 0.2,
-  '&:has(.Mui-focusVisible)': { opacity: 1 },
-});
+  '&:has(.Mui-focusVisible)': { opacity: 1, color: theme.palette.text.primary },
+}));
 
 const TimeToggle = styled(ButtonBase)({
   display: 'block',

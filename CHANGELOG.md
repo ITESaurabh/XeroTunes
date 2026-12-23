@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Improved acrylic surfaces across the app, now including menus, dialogs and tooltips.
+- Improved light mode with darker icons and text.
+- Improved the left menu's scrolling and current page text.
+- Redesigned the album, artist, genre and year page headers.
+- Changed the secondary buttons in dialogs to a solid fill.
+
+### Fixed
+
+- Fixed long album titles running off the edge of the album page.
+- Fixed the artist page saying "1 albums" or "1 songs".
+- Fixed the Sort and filter panel flashing when closing the Columns panel.
+- Fixed cover lookups sometimes saving a broken cover.
+- Fixed Mood Analysis stopping on every launch after a damaged model download.
+- Fixed artist pages loading for minutes when TheAudioDB is slow.
+- Fixed artist pages looking up images with Fetch artist images turned off.
+- Fixed Check for updates on beta builds wrongly saying you have the latest version.
+- Fixed Edit Tags closing without an animation.
+
 ## [v0.91.0-beta.1]
 
 ### Added

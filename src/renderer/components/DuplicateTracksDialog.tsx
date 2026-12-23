@@ -443,14 +443,16 @@ const DuplicateTracksDialog: React.FC<DuplicateTracksDialogProps> = ({ open, onC
           value={tab}
           variant="fullWidth"
           onChange={(_, v: TabKind) => setTab(v)}
-          sx={{
+          sx={theme => ({
+            // Rows scroll under it.
+            ...theme.mixins.acrylic,
             position: 'sticky',
             top: 0,
             zIndex: 1,
-            bgcolor: 'background.paper',
+            border: 'none',
             borderBottom: 1,
             borderColor: 'divider',
-          }}
+          })}
         >
           {(['identical', 'similar', 'kept'] as const).map(kind => (
             <Tab

@@ -23,5 +23,3 @@ export const QUERY_KEYS = {
   ALL_YEARS: 'ALL-YEARS',
   YEAR_SONGS: 'YEAR-SONGS',
 } as const;
-
-export type QueryKey = (typeof QUERY_KEYS)[keyof typeof QUERY_KEYS];
