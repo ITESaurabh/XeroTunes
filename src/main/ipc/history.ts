@@ -6,6 +6,7 @@ import { isPrivate, setPrivate } from '../modules/privateMode';
 import { clearPresence } from '../modules/DiscordPresence';
 import { localDate } from '../utils/misc';
 import { formatScrobblerLog, parseScrobblerLog } from '../utils/scrobblerLog';
+import { UNLINKED_LISTEN } from '../utils/unlinkedListens';
 
 // ponytail: the view gets the newest 5,000 listens; page the query if someone keeps years of them.
 const VIEW_LIMIT = 5000;
@@ -246,6 +247,20 @@ export function registerHistoryIpc(
 
   ipcMain.handle('clear-play-history', () => {
     db.prepare('DELETE FROM PlayHistory').run();
+    send('history-updated', null);
+  });
+
+  ipcMain.handle(
+    'count-unlinked-play-history',
+    () =>
+      (
+        db.prepare(`SELECT COUNT(*) AS n FROM PlayHistory WHERE ${UNLINKED_LISTEN}`).get() as {
+          n: number;
+        }
+      ).n
+  );
+  ipcMain.handle('remove-unlinked-play-history', () => {
+    db.prepare(`DELETE FROM PlayHistory WHERE ${UNLINKED_LISTEN}`).run();
     send('history-updated', null);
   });
 

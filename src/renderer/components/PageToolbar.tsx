@@ -31,11 +31,17 @@ function PageToolbar({ title, action }: { title: React.ReactNode; action?: React
             fontStyle: 'normal',
             fontWeight: '400',
             lineHeight: 'normal',
+            ...(typeof title === 'string' && {
+              minWidth: 0,
+              overflow: { xs: 'hidden', lg: 'visible' },
+              textOverflow: 'ellipsis',
+              whiteSpace: { xs: 'nowrap', lg: 'normal' },
+            }),
           }}
         >
           {title}
         </Typography>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
           <Box id={TABLE_ACTIONS_SLOT_ID} sx={{ display: 'flex', alignItems: 'center' }} />
           {action}
         </Box>

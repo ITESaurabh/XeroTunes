@@ -151,6 +151,8 @@ export interface LibraryTableProps<T> {
   view: TableView;
   rowHeight?: number;
   isRowActive?: (_row: T) => boolean;
+  /** Dims a row that can't be played. */
+  isRowMuted?: (_row: T) => boolean;
   onRowClick?: (_row: T, _index: number) => void;
   /** Hover, so a row can warm its query before the click lands. */
   onRowHover?: (_row: T, _index: number) => void;
@@ -213,6 +215,9 @@ export const GRID_SX: SxProps<Theme> = {
   '& .xt-row--active, & .xt-row--active:hover': {
     bgcolor: theme => theme.palette.surfaces.selection,
   },
+  '& .xt-row--muted': { cursor: 'default' },
+  // The cells, not the row, so the striping stays even.
+  '& .xt-row--muted .MuiDataGrid-cell': { opacity: 0.5 },
   '& .MuiDataGrid-row.Mui-selected, & .MuiDataGrid-row.Mui-selected:hover': {
     bgcolor: theme => theme.palette.surfaces.selection,
   },
@@ -236,6 +241,7 @@ export default function LibraryTable<T>({
   view,
   rowHeight = 43,
   isRowActive,
+  isRowMuted,
   onRowClick,
   onRowHover,
   onRowContextMenu,
@@ -499,6 +505,7 @@ export default function LibraryTable<T>({
             [
               params.indexRelativeToCurrentPage % 2 !== 0 ? 'xt-row--striped' : '',
               isRowActive?.(params.row as T) ? 'xt-row--active' : '',
+              isRowMuted?.(params.row as T) ? 'xt-row--muted' : '',
             ]
               .filter(Boolean)
               .join(' ')

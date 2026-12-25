@@ -1,18 +1,27 @@
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import {
+  Badge,
   Container,
+  Divider,
   FormControlLabel,
   Grid,
   IconButton,
   LinearProgress,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
   Stack,
   Tooltip,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
 import { Icon } from '@iconify/react';
 import deleteIcon from '@iconify/icons-fluent/delete-24-regular';
 import exportIcon from '@iconify/icons-fluent/arrow-export-up-24-regular';
 import importIcon from '@iconify/icons-fluent/arrow-download-24-regular';
+import moreIcon from '@iconify/icons-fluent/more-horizontal-24-regular';
+import checkmarkIcon from '@iconify/icons-fluent/checkmark-16-regular';
 import { useNavigate, useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ipcRenderer } from 'electron';
@@ -47,6 +56,8 @@ interface Listen {
   AlbumId: number | null;
 }
 
+const isMissing = (l: Listen) => l.Uri == null;
+
 const columns: TableColumn<Listen>[] = [
   { label: 'Title', key: 'Title', align: 'left', flex: 3, gridWidth: 180 },
   {
@@ -71,7 +82,8 @@ const columns: TableColumn<Listen>[] = [
     align: 'center',
     flex: 2,
     gridWidth: 150,
-    format: (v, l) => formatPlayedAt(v) + (l.Skipped ? ' · Skipped' : ''),
+    format: (v, l) =>
+      formatPlayedAt(v) + (l.Skipped ? ' · Skipped' : '') + (isMissing(l) ? ' · Missing' : ''),
   },
   {
     label: 'Duration',
@@ -97,6 +109,36 @@ const trackOf = (l: Listen): Track | null =>
       }
     : null;
 
+function MoreMenu({ changed, children }: { changed: boolean; children: React.ReactNode }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const close = () => setAnchor(null);
+  return (
+    <>
+      <Tooltip title="More options">
+        <IconButton
+          aria-label="More options"
+          aria-haspopup="menu"
+          onClick={e => setAnchor(e.currentTarget)}
+        >
+          <Badge color="primary" variant="dot" invisible={!changed}>
+            <Icon icon={moreIcon} width={24} />
+          </Badge>
+        </IconButton>
+      </Tooltip>
+      <Menu
+        anchorEl={anchor}
+        open={!!anchor}
+        onClose={close}
+        onClick={close}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        {children}
+      </Menu>
+    </>
+  );
+}
+
 const History: React.FC = () => {
   const { invokeEventToMainProcess } = useIpc();
   const { dispatch, state } = useContext(store);
@@ -108,17 +150,26 @@ const History: React.FC = () => {
   const privateMode = usePrivateMode();
   const [recording] = useState(getPlaybackHistoryEnabled);
   const [showSkips, setShowSkips] = useState(false);
+  const [onlyMissing, setOnlyMissing] = useState(false);
   const { openTrackMenu, trackMenu } = useTrackMenu();
 
   const { data: listens = [] as Listen[], isLoading } = useQuery({
     queryKey: [QUERY_KEYS.HISTORY],
     queryFn: () => invokeEventToMainProcess('get-play-history', undefined) as Promise<Listen[]>,
   });
+  const missing = useMemo(() => listens.filter(isMissing), [listens]);
+  // The switch goes away with the last missing song, so it can't be left filtering the list.
+  const missingOnly = onlyMissing && missing.length > 0;
+  // Includes skips, to match what "Clear missing songs from history" deletes.
   const shown = useMemo(
-    () => (showSkips ? listens : listens.filter(l => !l.Skipped)),
-    [listens, showSkips]
+    () => (missingOnly ? missing : showSkips ? listens : listens.filter(l => !l.Skipped)),
+    [listens, missing, missingOnly, showSkips]
   );
   const { rows, view } = useLibraryTable(shown, columns);
+  // Below these the row doesn't fit beside the sidebar with search open.
+  const compact = useMediaQuery(
+    missing.length > 0 ? '(max-width:1479.98px)' : '(max-width:1279.98px)'
+  );
 
   useEffect(() => {
     const refetch = () => void queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.HISTORY] });
@@ -158,60 +209,115 @@ const History: React.FC = () => {
     if (ok) await invokeEventToMainProcess('clear-play-history', undefined).catch(() => undefined);
   };
 
+  const exportHistory = () =>
+    void invokeEventToMainProcess('export-play-history', undefined).catch(() => undefined);
+  const importHistory = () =>
+    void invokeEventToMainProcess('import-play-history', undefined).catch(() => undefined);
+
+  const moreMenu = (
+    <MoreMenu changed={missingOnly || showSkips}>
+      {missing.length > 0 && (
+        <MenuItem
+          role="menuitemcheckbox"
+          aria-checked={onlyMissing}
+          onClick={() => setOnlyMissing(!onlyMissing)}
+        >
+          <ListItemIcon>{onlyMissing && <Icon icon={checkmarkIcon} width={20} />}</ListItemIcon>
+          <ListItemText>Show missing</ListItemText>
+        </MenuItem>
+      )}
+      <MenuItem
+        role="menuitemcheckbox"
+        aria-checked={showSkips}
+        disabled={missingOnly}
+        onClick={() => setShowSkips(!showSkips)}
+      >
+        <ListItemIcon>{showSkips && <Icon icon={checkmarkIcon} width={20} />}</ListItemIcon>
+        <ListItemText>Show skips</ListItemText>
+      </MenuItem>
+      <Divider />
+      <MenuItem disabled={!listens.length} onClick={exportHistory}>
+        <ListItemIcon>
+          <Icon icon={exportIcon} width={20} />
+        </ListItemIcon>
+        <ListItemText>Export</ListItemText>
+      </MenuItem>
+      <MenuItem onClick={importHistory}>
+        <ListItemIcon>
+          <Icon icon={importIcon} width={20} />
+        </ListItemIcon>
+        <ListItemText>Import</ListItemText>
+      </MenuItem>
+      <MenuItem disabled={!listens.length} onClick={() => void clearHistory()}>
+        <ListItemIcon>
+          <Icon icon={deleteIcon} width={20} />
+        </ListItemIcon>
+        <ListItemText>Clear</ListItemText>
+      </MenuItem>
+    </MoreMenu>
+  );
+
   const toolbar = (
     <PageToolbar
       title="Playback History"
       action={
-        <Stack direction="row" spacing={2} alignItems="center">
-          {/* MUI's -11px offset assumes a padded switch; XTSwitch has none. */}
-          <FormControlLabel
-            labelPlacement="start"
-            sx={{ m: 0, gap: 1.5 }}
-            control={
-              <XTSwitch checked={showSkips} onChange={e => setShowSkips(e.target.checked)} />
-            }
-            label={<Typography variant="body2">Show skips</Typography>}
-          />
-          {/* The span keeps the tooltip working while the button is disabled. */}
-          <Tooltip title="Export as a .scrobbler.log file">
-            <span>
-              <IconButton
-                aria-label="Export Playback History"
-                disabled={!listens.length}
-                onClick={() =>
-                  void invokeEventToMainProcess('export-play-history', undefined).catch(
-                    () => undefined
-                  )
+        compact ? (
+          moreMenu
+        ) : (
+          <Stack direction="row" spacing={2} alignItems="center">
+            {/* MUI's -11px offset assumes a padded switch; XTSwitch has none. */}
+            {missing.length > 0 && (
+              <FormControlLabel
+                labelPlacement="start"
+                sx={{ m: 0, gap: 1.5 }}
+                control={
+                  <XTSwitch
+                    checked={onlyMissing}
+                    onChange={e => setOnlyMissing(e.target.checked)}
+                  />
                 }
-              >
-                <Icon icon={exportIcon} width={24} />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title="Import a .scrobbler.log file">
-            <IconButton
-              aria-label="Import Playback History"
-              onClick={() =>
-                void invokeEventToMainProcess('import-play-history', undefined).catch(
-                  () => undefined
-                )
+                label={<Typography variant="body2">Show missing</Typography>}
+              />
+            )}
+            <FormControlLabel
+              labelPlacement="start"
+              disabled={missingOnly}
+              sx={{ m: 0, gap: 1.5 }}
+              control={
+                <XTSwitch checked={showSkips} onChange={e => setShowSkips(e.target.checked)} />
               }
-            >
-              <Icon icon={importIcon} width={24} />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title="Clear Playback History">
-            <span>
-              <IconButton
-                aria-label="Clear Playback History"
-                disabled={!listens.length}
-                onClick={clearHistory}
-              >
-                <Icon icon={deleteIcon} width={24} />
+              label={<Typography variant="body2">Show skips</Typography>}
+            />
+            {/* The span keeps the tooltip working while the button is disabled. */}
+            <Tooltip title="Export as a .scrobbler.log file">
+              <span>
+                <IconButton
+                  aria-label="Export Playback History"
+                  disabled={!listens.length}
+                  onClick={exportHistory}
+                >
+                  <Icon icon={exportIcon} width={24} />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title="Import a .scrobbler.log file">
+              <IconButton aria-label="Import Playback History" onClick={importHistory}>
+                <Icon icon={importIcon} width={24} />
               </IconButton>
-            </span>
-          </Tooltip>
-        </Stack>
+            </Tooltip>
+            <Tooltip title="Clear Playback History">
+              <span>
+                <IconButton
+                  aria-label="Clear Playback History"
+                  disabled={!listens.length}
+                  onClick={clearHistory}
+                >
+                  <Icon icon={deleteIcon} width={24} />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </Stack>
+        )
       }
     />
   );
@@ -256,6 +362,7 @@ const History: React.FC = () => {
             getRowId={l => l.Id}
             view={view}
             isRowActive={l => l.TrackId != null && l.TrackId === state.track?.Id}
+            isRowMuted={isMissing}
             onRowClick={play}
             onRowContextMenu={(l, e) => {
               const track = trackOf(l);

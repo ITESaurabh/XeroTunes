@@ -13,6 +13,7 @@ import { buildTrackIndex, matchFavourite as matchTrack } from './favouriteMatch'
 import { mergeKnown } from './mergeKnown';
 import { localDate } from './misc';
 import { openSecret, protectionEnabled } from './secrets';
+import { RELINK_LISTEN } from './unlinkedListens';
 import type { FavouriteEntry } from './mainProcess';
 
 // An SQLite Archive (the `sqlar` table `sqlite3 -A` reads), so no zip library.
@@ -301,6 +302,8 @@ function partsIO(deps: FavouriteDeps): Record<BackupPart, PartIO> {
            SELECT ?, ?, ?, ?, ?, ?, ?
            WHERE NOT EXISTS (SELECT 1 FROM PlayHistory WHERE StartedAt = ? AND Title = ?)`
         );
+        // An earlier restore may have added the listen before its song was scanned.
+        const relink = db.prepare(RELINK_LISTEN);
         const lookup = (t: Row) => {
           const uri = str(t.uri);
           return uri ? match({ uri, hash: str(t.hash) }) : null;
@@ -322,8 +325,9 @@ function partsIO(deps: FavouriteDeps): Record<BackupPart, PartIO> {
         for (const l of listens) {
           const [title, at] = [str(l.title), num(l.startedAt)];
           if (!title || at == null) continue;
+          const id = lookup(l);
           listen.run(
-            lookup(l),
+            id,
             title,
             str(l.artist),
             str(l.album),
@@ -333,6 +337,7 @@ function partsIO(deps: FavouriteDeps): Record<BackupPart, PartIO> {
             at,
             title
           );
+          if (id != null) relink.run(id, at, title);
         }
         return {
           line: `${tracks.length} tracks, ${listens.length} Playback History entries${missingNote(missing)}`,

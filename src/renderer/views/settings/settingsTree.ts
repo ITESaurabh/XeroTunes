@@ -139,7 +139,13 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPage> = {
   security: {
     title: 'Privacy & Security',
     summary: 'Private mode, Playback History, encrypt saved sign-ins',
-    settings: ['Private mode', 'Playback History', 'Keep history for', 'Encrypt saved sign-ins'],
+    settings: [
+      'Private mode',
+      'Playback History',
+      'Keep history for',
+      'Clear missing songs from history',
+      'Encrypt saved sign-ins',
+    ],
   },
   streams: {
     title: 'Streams',

@@ -11,8 +11,10 @@ import {
   Select,
 } from '@mui/material';
 import { Icon } from '@iconify/react';
+import { ipcRenderer } from 'electron';
 import historyIcon from '@iconify/icons-fluent/history-24-regular';
 import keepForIcon from '@iconify/icons-fluent/calendar-clock-24-regular';
+import notInLibraryIcon from '@iconify/icons-fluent/music-note-off-2-24-regular';
 import XTSwitch from '../../components/XTSwitch';
 import { useIpc } from '../../state/ipc';
 import { useConfirm } from '../../utils/useConfirm';
@@ -43,6 +45,36 @@ export default function PlaybackHistorySettings({ onOpen }: { onOpen?: () => voi
     React.useState<boolean>(getPlaybackHistoryEnabled);
   const [playbackHistoryDays, setPlaybackHistoryDaysState] =
     React.useState<number>(getPlaybackHistoryDays);
+  const [unlinked, setUnlinked] = React.useState(0);
+
+  React.useEffect(() => {
+    const refresh = () =>
+      void invokeEventToMainProcess('count-unlinked-play-history', undefined)
+        .then(n => setUnlinked(n as number))
+        .catch(() => undefined);
+    refresh();
+    ipcRenderer.on('history-updated', refresh);
+    ipcRenderer.on('library-updated', refresh);
+    return () => {
+      ipcRenderer.removeListener('history-updated', refresh);
+      ipcRenderer.removeListener('library-updated', refresh);
+    };
+  }, [invokeEventToMainProcess]);
+
+  const entries = unlinked === 1 ? '1 entry' : `${unlinked.toLocaleString()} entries`;
+  const removeUnlinked = async () => {
+    const ok = await confirm({
+      title: 'Clear missing songs from history?',
+      message: `Clear ${entries} for songs that aren't in your library?`,
+      detail: 'Songs in your library, play counts and scrobbles are not affected.',
+      confirmLabel: 'Clear',
+      destructive: true,
+    });
+    if (ok)
+      await invokeEventToMainProcess('remove-unlinked-play-history', undefined).catch(
+        () => undefined
+      );
+  };
 
   // A shorter range deletes for good, so it asks first, naming how many go.
   const handlePlaybackHistoryDays = async (next: number) => {
@@ -117,6 +149,31 @@ export default function PlaybackHistorySettings({ onOpen }: { onOpen?: () => voi
                 ))}
               </Select>
             </SettingsSubRow>
+            {/* Setup shows this section too, before there is any history to remove. */}
+            {onOpen && (
+              <ListItem>
+                <ListItemIcon>
+                  <Icon icon={notInLibraryIcon} width={'1.5rem'} />
+                </ListItemIcon>
+                <ListItemText
+                  primary="Clear missing songs from history"
+                  secondary={
+                    unlinked > 0
+                      ? `${entries} for songs that aren't in your library. Kept as a record of what you listened to, but can't be played until you add the music back and restore a backup.`
+                      : 'None right now. If a song leaves your library, its history is kept as a record of what you listened to.'
+                  }
+                />
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={unlinked === 0}
+                  onClick={() => void removeUnlinked()}
+                  sx={{ ml: 2, flexShrink: 0 }}
+                >
+                  Clear
+                </Button>
+              </ListItem>
+            )}
           </List>
         </Collapse>
       </List>
