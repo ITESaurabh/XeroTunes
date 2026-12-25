@@ -1,15 +1,23 @@
 # Changelog
 
-## [Unreleased]
+## [v1.0.1-beta.1] - 2026-12-25
 
 ### Added
 
 - Added Mood Analysis progress to the left menu while it runs, with a link to its settings.
+- Added restoring a backup from first-time setup.
+- Added options to show and clear songs in Playback History that are no longer in your library.
+
+### Changed
+
+- Improved first-time setup with colour themes, servers, online lookups and playback options.
 
 ### Fixed
 
 - Fixed the app's name showing in lowercase on macOS.
-- Fixed the `.rpm` failing to install when XeroTunes Beta is installed.
+- Fixed the `.rpm` failing to install when the stable XeroTunes is installed.
+- Fixed Playback History entries staying missing after restoring a backup again.
+- Fixed Playback settings splitting icons and text onto separate lines in a narrow window.
 - Fixed installing XeroTunes on Windows blanking XeroTunes Beta's taskbar icon. If you have 1.0.0, uninstall it and reinstall to get this fix.
 
 ## [v1.0.0] - 2026-12-25
