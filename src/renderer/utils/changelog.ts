@@ -50,10 +50,12 @@ export function latestReleases(blocks: Block[], limit: number, stableOnly: boole
     if (block.kind === 'version') releases.push({ version: block.text, blocks: [block] });
     else releases[releases.length - 1]?.blocks.push(block);
   }
+  // A beta ships with fixes still listed as Unreleased when only the next stable gets them.
+  const released = releases.filter(r => r.version !== 'Unreleased');
   const shown =
-    stableOnly && releases.some(r => isStable(r.version))
-      ? releases.filter(r => !isBeta(r.version))
-      : releases;
+    stableOnly && released.some(r => isStable(r.version))
+      ? released.filter(r => !isBeta(r.version))
+      : released;
   return shown.slice(0, limit).flatMap(r => r.blocks);
 }
 

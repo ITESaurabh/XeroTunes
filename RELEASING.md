@@ -31,6 +31,9 @@ git tag v0.10.0-beta.1     # beta, from development
 git push origin v0.10.0
 ```
 
+Number a beta above the latest stable: after `v1.0.0` the next beta is
+`v1.0.1-beta.1` or higher. `v1.0.0-beta.2` counts as older than `v1.0.0`.
+
 The workflow builds on Windows, Linux, and both macOS architectures (arm64 and
 x64) and uploads installers to a GitHub Release named after the tag.
 
@@ -79,7 +82,10 @@ Conventions, which the `changelog-writing` skill follows instead of asking:
 - Commit subjects are free-form, so entries come from the diff. No numbers that
   nobody measured.
 - English only, not translated.
-- A beta's section lists only what changed since the previous tag.
+- A beta's section lists what changed since the previous beta, including work
+  that first shipped in a stable: people on the beta never ran that stable.
+- A fix that only the stable build gets, such as one to its installer, stays
+  under `## [Unreleased]` when a beta is cut. The app doesn't show that heading.
 - The in-app Changelog reads only `##` and `###` headings, `- ` items (wrapped
   lines indented two spaces), paragraphs, and `code`, `**bold**` and `https://`
   links. Anything else shows as plain text, so no link reference definitions.

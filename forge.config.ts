@@ -57,7 +57,7 @@ const config: ForgeConfig = {
           ]
         : './src/assets/logo/XeroTunesLogo',
 
-    executableName: IDENTITY.installName,
+    executableName: process.platform === 'darwin' ? IDENTITY.productName : IDENTITY.installName,
     // sharp's binary and libvips can't load from an asar; AutoUnpackNatives adds *.node.
     asar: { unpack: '**/node_modules/{sharp,@img}/**/*' },
     appCategoryType: 'public.app-category.music',
@@ -104,7 +104,8 @@ const config: ForgeConfig = {
   rebuildConfig: {},
   makers: [
     new MakerSquirrel({
-      name: IDENTITY.installName,
+      // Squirrel matches install folders by prefix, so "xerotunes" would also hit "xerotunes-beta".
+      name: CHANNEL === 'stable' ? 'xerotunes-stable' : IDENTITY.installName,
       iconUrl: path.resolve(__dirname, 'src/assets/logo/XeroTunesLogo.ico'),
       setupIcon: path.resolve(__dirname, 'src/assets/logo/XeroTunesLogo.ico'),
       loadingGif: './src/assets/meowding.gif',

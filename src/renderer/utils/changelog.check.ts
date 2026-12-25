@@ -80,6 +80,13 @@ assert.deepStrictEqual(versions(latestReleases(timeline, 3, false)), [
   '0.61.0 - 2026-02-01',
   '0.61.0-beta.2 - 2026-01-20',
 ]);
+// Unreleased entries wait for their release, on either channel.
+const withUnreleased = [...parseChangelog('## [Unreleased]\n\n- Pending.\n'), ...timeline];
+for (const stableOnly of [false, true])
+  assert.deepStrictEqual(
+    latestReleases(withUnreleased, 2, stableOnly),
+    latestReleases(timeline, 2, stableOnly)
+  );
 // Stable builds: betas dropped once a stable exists, entries kept with their release.
 assert.deepStrictEqual(latestReleases(timeline, 5, true), [
   { kind: 'version', text: '0.61.0 - 2026-02-01' },

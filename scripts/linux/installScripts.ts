@@ -84,9 +84,12 @@ if [ "$1" = purge ]; then
   rm -f /etc/apt/sources.list.d/${name}.sources /etc/apt/${name}-mirrors.list /usr/share/keyrings/${name}.asc
 fi
 `,
+    // _build_id_links: stable and beta conflict over links to identical Electron binaries.
+    // Set here because the maker takes no spec macros; rpmbuild expands them in scripts too.
     // No /etc/yum.repos.d means zypper (openSUSE): skip rather than fail.
     // skip_if_unavailable: RHEL 8's dnf fails every upgrade while a repo is down.
-    post: `${writeMetainfo}
+    post: `%global _build_id_links none
+${writeMetainfo}
 if [ -d /etc/yum.repos.d ]; then
   mkdir -p /etc/pki/rpm-gpg
   cat > /etc/pki/rpm-gpg/RPM-GPG-KEY-${name} <<'EOF'
