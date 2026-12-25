@@ -1142,7 +1142,7 @@ const Settings: React.FC = () => {
                       : mood.status === 'failed'
                         ? `Stopped: ${mood.error}`
                         : mood.status === 'running'
-                          ? `Analysed ${mood.done} of ${mood.total} tracks`
+                          ? `Analysed ${mood.done} of ${mood.total} tracks. Smart Shuffle uses this to pick songs by mood.`
                           : mood.total === 0
                             ? 'No local tracks to analyse'
                             : mood.errored
@@ -1160,7 +1160,7 @@ const Settings: React.FC = () => {
                 >
                   <FormControlLabel
                     label="Multi-threaded scan"
-                    sx={{ mr: 2, minHeight: 44 }}
+                    sx={{ ml: 1, mr: 2, minHeight: 44, flexShrink: { sm: 0 } }}
                     control={
                       <Checkbox
                         checked={moodMultiThread}

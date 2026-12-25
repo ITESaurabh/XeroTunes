@@ -9,6 +9,7 @@ import {
   Divider,
   useMediaQuery,
   Box,
+  Collapse,
   LinearProgress,
   Typography,
   CircularProgress,
@@ -29,6 +30,7 @@ import { store } from '../utils/store';
 import { DEFAULT_MENU_ORDER, MENU_ITEMS, type MenuItem } from './menuItems';
 import { arrangeMenu, isDivider, visibleMenu } from '../utils/leftMenu';
 import { getLeftMenu, LEFT_MENU_EVENT } from '../utils/LocStoreUtil';
+import { useMoodScan } from '../utils/moodScan';
 import { Theme } from '@mui/material/styles';
 import { AnimatePresence, motion } from 'motion/react';
 
@@ -64,6 +66,7 @@ const MenuTooltip = styled(({ className, ...props }: TooltipProps) => (
     fontSize: 16,
     borderRadius: 50,
     margin: 0,
+    maxWidth: 'none',
     paddingInline: 16,
   },
 }));
@@ -289,6 +292,7 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
             </motion.div>
           )}
         </AnimatePresence>
+        <MoodScanLink menuExpanded={isMenuExpanded} disabled={libraryBusy} />
         <CustomLink
           item={{
             id: 'settings',
@@ -302,6 +306,55 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
         />
       </List>
     </Box>
+  );
+}
+
+/** Explains the progress bar on the Dock or taskbar icon. */
+function MoodScanLink({ menuExpanded, disabled }: { menuExpanded: boolean; disabled: boolean }) {
+  const { status, done, total } = useMoodScan();
+  const isPhone = useMediaQuery(({ breakpoints }: Theme) => breakpoints.down('md'));
+  const { dispatch } = useContext(store);
+  const title = 'Analysing song moods';
+  const count = `${done} of ${total} tracks`;
+
+  return (
+    // Every launch passes through 'downloading', even with nothing to analyse.
+    <Collapse in={status === 'running' && done < total} unmountOnExit>
+      <MenuTooltip
+        title={`${title}: ${count}`}
+        placement="right"
+        TransitionComponent={Zoom}
+        disableFocusListener={menuExpanded}
+        disableHoverListener={menuExpanded}
+        disableTouchListener={menuExpanded}
+      >
+        <ListItemButton
+          component={Link}
+          to="/main_window/settings?page=smart"
+          className="no-drag"
+          sx={navItemSx}
+          disabled={disabled}
+          onClick={() => {
+            if (isPhone) dispatch({ type: 'SET_MENU_EXPANDED', payload: false });
+          }}
+        >
+          <ListItemIcon aria-hidden sx={{ mr: -1, position: 'relative' }}>
+            <CircularProgress
+              variant="determinate"
+              value={100}
+              size="1.5rem"
+              sx={{ position: 'absolute', color: 'action.disabledBackground' }}
+            />
+            <CircularProgress
+              variant="determinate"
+              value={total ? (done / total) * 100 : 0}
+              size="1.5rem"
+            />
+          </ListItemIcon>
+          <ListItemText primary={title} secondary={count} sx={{ my: 0 }} />
+        </ListItemButton>
+      </MenuTooltip>
+    </Collapse>
   );
 }
 

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added Mood Analysis progress to the left menu while it runs, with a link to its settings.
+
 ### Fixed
 
 - Fixed the app's name showing in lowercase on macOS.
