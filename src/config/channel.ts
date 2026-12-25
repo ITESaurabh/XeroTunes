@@ -6,7 +6,7 @@ export const CHANNEL: Channel = process.env.APP_CHANNEL === 'stable' ? 'stable' 
 interface Identity {
   productName: string; // display name: window/menu, macOS menu bar, Titlebar
   appId: string; // Windows AppUserModelId; drives taskbar grouping + SMTC
-  installName: string; // Squirrel/deb/rpm package + executable name (no spaces)
+  installName: string; // Squirrel/deb/rpm package + Windows/Linux executable name (no spaces)
   menuKey: string; // registry subkey for the "Open with" context menu
   label: string; // Titlebar channel badge; empty on stable
 }

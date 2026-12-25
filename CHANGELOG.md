@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Fixed the app's name showing in lowercase on macOS.
+
 ## [v1.0.0] - 2026-12-25
 
 First stable release. XeroTunes plays the music on your computer and your media servers from one library, on Windows, macOS and Linux. It's free, open source and needs no account.

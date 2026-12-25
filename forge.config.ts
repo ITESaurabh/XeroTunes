@@ -57,7 +57,7 @@ const config: ForgeConfig = {
           ]
         : './src/assets/logo/XeroTunesLogo',
 
-    executableName: IDENTITY.installName,
+    executableName: process.platform === 'darwin' ? IDENTITY.productName : IDENTITY.installName,
     // sharp's binary and libvips can't load from an asar; AutoUnpackNatives adds *.node.
     asar: { unpack: '**/node_modules/{sharp,@img}/**/*' },
     appCategoryType: 'public.app-category.music',
