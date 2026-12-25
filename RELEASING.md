@@ -113,14 +113,17 @@ Channel-specific values live in two GitHub **Environments**, `beta` and
 resolves to a different value per channel:
 
 - `DISCORD_CLIENT_ID`, `LASTFM_API_KEY`, `LASTFM_API_SECRET`, `LIBREFM_API_KEY`,
-  `LIBREFM_API_SECRET` and `GCAST_APP_ID`. Injected at build time via
-  `dotenv-webpack` (`systemvars: true`), replacing the gitignored `.env.*` files
-  that supply them locally; [.env.example](.env.example) lists them. A missing
-  one doesn't fail the build. The feature degrades instead: Discord presence
-  never connects, Last.fm sign-in fails, Libre.fm uses the all-zero key in
-  [src/config/constants.ts](src/config/constants.ts), and casting falls back to
-  Google's default receiver. Check `production` has every one before the first
-  stable tag; no stable release has run yet.
+  `LIBREFM_API_SECRET`, `GCAST_APP_ID`, `LRCLIB_APP_ID` and `ACOUSTID_APP_KEY`.
+  Injected at build time via `dotenv-webpack` (`systemvars: true`), replacing the
+  gitignored `.env.*` files that supply them locally;
+  [.env.example](.env.example) lists them. A missing one doesn't fail the build.
+  The feature degrades instead: Discord presence never connects, Last.fm sign-in
+  fails, Libre.fm uses the all-zero key in
+  [src/config/constants.ts](src/config/constants.ts), casting falls back to
+  Google's default receiver, LRCLIB lookups go out without the app id, and
+  identifying songs by sound says "Not available in this build". Check
+  `production` has every one before the first stable tag; no stable release has
+  run yet.
 - `NETLIFY_BUILD_HOOK`. The `netlify` job posts to it so the site's download
   links pick up the new release, and fails the run if it's empty.
 

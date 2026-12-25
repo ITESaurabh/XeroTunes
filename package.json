@@ -1,7 +1,7 @@
 {
   "name": "xerotunes",
   "productName": "XeroTunes",
-  "version": "0.95.0",
+  "version": "1.0.0",
   "description": "An open source cross platform music player application.",
   "main": ".webpack/main/index.js",
   "private": true,
@@ -57,7 +57,7 @@
     "cross-env": "^10.1.0",
     "css-loader": "^6.0.0",
     "dotenv-webpack": "^9.0.0",
-    "electron": "43.8.7",
+    "electron": "43.10.1",
     "eslint": "^10.13.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "fork-ts-checker-webpack-plugin": "^7.2.13",

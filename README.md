@@ -46,7 +46,7 @@ You can easily use your local music collection or your Remote servers like (Jell
 
 ## Also included
 
-- **Private**: no account, and nothing leaves your computer unless you turn on scrobbling, Discord or online lyrics
+- **Private**: no account and no tracking. On its own, the app only checks GitHub for updates and looks up artist images by name on TheAudioDB, which you can turn off in *Settings → Online Lookups*. Scrobbling, Discord, online lyrics and tag lookups stay off until you turn them on
 - **Plays** MP3, FLAC, WAV, OGG, Opus, M4A/AAC and WebM
 - **Browse** by album, artist, genre, year or folder, and search everything
 - **Playlists** and favourites, with M3U, PLS and XSPF import and export

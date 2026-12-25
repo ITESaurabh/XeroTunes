@@ -1,18 +1,33 @@
 # Changelog
 
-## [Unreleased]
+## [v1.0.0] - 2026-12-25
+
+First stable release. XeroTunes plays the music on your computer and your media servers from one library, on Windows, macOS and Linux. It's free, open source and needs no account.
+
+XeroTunes Beta is a separate app with its own library. To move, back up in the beta, add your music here, then restore the backup from Settings.
 
 ### Added
 
-- Added restoring a backup from first-time setup.
-
-### Changed
-
-- Improved first-time setup with colour themes, servers, online lookups and playback options.
-
-### Fixed
-
-- Fixed Playback settings splitting icons and text onto separate lines in a narrow window.
+- Added one library for MP3, FLAC, WAV, OGG, Opus, M4A/AAC and WebM files.
+- Added Jellyfin, Emby, Plex, Subsonic, Nextcloud, WebDAV and UPnP/DLNA servers.
+- Added pages for albums, artists, genres, years and folders, and a search across them all.
+- Added playlists and favourites, with M3U, PLS and XSPF import and export.
+- Added internet radio and other live streams.
+- Added gapless playback, crossfade, ReplayGain, tempo and a 10-band equalizer.
+- Added XT Ambion surround (beta), which puts your spare speaker behind you.
+- Added synced lyrics, with online lookup from LRCLIB.
+- Added Lyric Studio for writing lyrics and syncing them to a song.
+- Added Tag Manager for fixing tags and covers with MusicBrainz or by sound.
+- Added Quality Checker for finding fake FLACs, clipping and songs that are cut short.
+- Added a duplicate finder for identical copies and songs ripped twice.
+- Added Smart Shuffle (beta), which picks songs by mood and by what you play and skip.
+- Added Vinyl Mode, a mini player and a Now Playing overlay.
+- Added casting to Chromecast and Google speakers.
+- Added scrobbling to Last.fm, Libre.fm and ListenBrainz, and Discord Presence.
+- Added light, dark and high contrast themes, and Customise Theme for making your own.
+- Added a sleep timer, keyboard shortcuts, and a tray icon on Windows and Linux.
+- Added Playback History and Private mode.
+- Added backup and restore.
 
 ## [v0.95.0-beta.1]
 

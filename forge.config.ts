@@ -62,6 +62,7 @@ const config: ForgeConfig = {
     asar: { unpack: '**/node_modules/{sharp,@img}/**/*' },
     appCategoryType: 'public.app-category.music',
     name: IDENTITY.productName,
+    appBundleId: IDENTITY.appId,
     // Loose-shipped so the AUMID registration in src/index.ts can point
     // SMTC at a real file path (asar:// paths don't render).
     extraResource: [
