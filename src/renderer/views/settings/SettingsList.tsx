@@ -49,7 +49,8 @@ export function SettingsRow({
   expanded = false,
   children,
 }: {
-  icon: IconifyIcon;
+  /** An element for a mark the Fluent set lacks, such as a brand's. */
+  icon: IconifyIcon | React.ReactElement;
   title: React.ReactNode;
   description?: React.ReactNode;
   /** For the control's aria-labelledby. */
@@ -61,9 +62,15 @@ export function SettingsRow({
   const row = (
     <ListItem sx={{ flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
       <ListItemIcon>
-        <Icon icon={icon} width="2rem" />
+        {React.isValidElement(icon) ? icon : <Icon icon={icon} width="2rem" />}
       </ListItemIcon>
-      <ListItemText id={titleId} primary={title} secondary={description} />
+      {/* A small basis, so on a narrow window only a wide control wraps, not the text. */}
+      <ListItemText
+        id={titleId}
+        primary={title}
+        secondary={description}
+        sx={{ flex: '1 1 10rem' }}
+      />
       {control && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto', mr: 0.5 }}>
           {control}

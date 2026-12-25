@@ -1,7 +1,6 @@
 import React, { useContext } from 'react';
 import {
   alpha,
-  Alert,
   Container,
   Button,
   Accordion,
@@ -70,7 +69,6 @@ import lyricsIcon from '@iconify/icons-fluent/text-quote-24-regular';
 import historyIcon from '@iconify/icons-fluent/history-24-regular';
 import lockIcon from '@iconify/icons-fluent/lock-closed-24-regular';
 import incognitoIcon from '@iconify/icons-fluent/incognito-24-regular';
-import keepForIcon from '@iconify/icons-fluent/calendar-clock-24-regular';
 import crossfadeIcon from '@iconify/icons-fluent/arrow-swap-24-regular';
 import desktopIcon from '@iconify/icons-fluent/desktop-24-regular';
 import alertIcon from '@iconify/icons-fluent/alert-24-regular';
@@ -89,9 +87,11 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import TransitionsPage from './settings/TransitionsPage';
 import LeftMenuPage from './settings/LeftMenuPage';
 import PlaybackPage from './settings/PlaybackPage';
-import { SettingsGroup, SettingsNavCard, SettingsSubRow } from './settings/SettingsList';
+import { SettingsGroup, SettingsNavCard } from './settings/SettingsList';
 import { SETTINGS_PAGES, type SettingsPageId } from './settings/settingsTree';
 import {
+  DRILL,
+  DRILL_X,
   featureGroupSx,
   insetSurface,
   QUIET_SWITCH,
@@ -135,28 +135,18 @@ import {
   setMultiArtistExceptions,
   getWatchFolders,
   setWatchFolders,
-  getPlaybackHistoryEnabled,
-  setPlaybackHistoryEnabled,
-  getPlaybackHistoryDays,
-  setPlaybackHistoryDays,
   getThemeMode,
   getAllThemes,
   saveCustomTheme,
   deleteCustomTheme,
   uniqueThemeName,
 } from '../utils/LocStoreUtil';
-import BackupDialog from '../components/BackupDialog';
 import ChangelogDialog from '../components/ChangelogDialog';
 import LicensesDialog from '../components/LicensesDialog';
-import type { BackupCounts, BackupPart } from '../../config/backupParts';
-
-// Stable, so the closed dialog doesn't see new counts on every render.
-const NO_COUNTS: BackupCounts = {};
 import { MOOD_WORKERS, moodScan, useMoodScan } from '../utils/moodScan';
 import { forgetListeningHistory, refreshSmartShuffle } from '../utils/smartShuffle';
 import {
   STREAM_HISTORY_DAY_OPTIONS,
-  PLAYBACK_HISTORY_DAY_OPTIONS,
   WINDOW_SCALE_OPTIONS,
   TitleBarStyle,
   ThemeMode,
@@ -166,16 +156,14 @@ import ThemeEditorDialog from '../components/ThemeEditorDialog';
 import FactoryResetDialog from '../components/FactoryResetDialog';
 import DuplicateTracksDialog from '../components/DuplicateTracksDialog';
 import OnlineTagsSettings from './settings/OnlineTagsSettings';
+import PlaybackHistorySettings from './settings/PlaybackHistorySettings';
+import ScrobblingSettings from './settings/ScrobblingSettings';
 import XeroLogoMark from '../components/XeroLogoMark';
+import { useBackupDialog } from '../utils/useBackupDialog';
 import { checkForUpdate, useUpdateStatus } from '../utils/useUpdateStatus';
 import { gnomeCircleBgFor, gnomeIconFilterFor } from '../components/Titlebar';
 import { useConfirm, ConfirmOptions } from '../utils/useConfirm';
 import { APP_DISPLAY_NAME, OS_MAC, OS_WINDOWS, SITE_URL } from '../../config/constants';
-import type {
-  ScrobblerStatus,
-  ScrobbleProvider,
-  ProviderStatus,
-} from '../../main/modules/Scrobbler';
 import type {
   SignInProtectionResult,
   SignInProtectionStatus,
@@ -204,16 +192,6 @@ type SubpageId = SettingsPageId;
 const PAGE_COMPONENTS: Partial<
   Record<SubpageId, React.ComponentType<{ open: (_id: SubpageId) => void }>>
 > = { playback: PlaybackPage, transitions: TransitionsPage, leftmenu: LeftMenuPage };
-const DAY_MS = 24 * 60 * 60 * 1000;
-const KEEP_LABELS: Record<number, string> = {
-  30: '1 month',
-  90: '3 months',
-  180: '6 months',
-  365: '1 year',
-  0: 'Forever',
-};
-const keepLabel = (days: number) => KEEP_LABELS[days] ?? `${days} days`;
-
 const PAGE_ICONS: Record<SubpageId, IconifyIcon> = {
   playback: speakerIcon,
   transitions: crossfadeIcon,
@@ -236,10 +214,6 @@ const isSubpage = (id: string | null): id is SubpageId =>
 const trailOf = (id: SubpageId | null): SubpageId[] =>
   id ? [...trailOf(SETTINGS_PAGES[id].parent ?? null), id] : [];
 
-// Windows 11 Settings' drill-in: the page swaps at once and the new one slides in from the
-// side it is entered from, on Fluent's decelerate curve.
-const DRILL = { duration: 0.3, ease: [0.1, 0.9, 0.2, 1] as const };
-const DRILL_X = 40;
 // The list and every sub-page share one width, so a drill-in lands where the list was.
 const PAGE_WIDTH = 'xl';
 
@@ -692,130 +666,6 @@ const ChipListEditor: React.FC<ChipListEditorProps> = ({
   );
 };
 
-const SCROBBLER_BLURBS: Record<ScrobbleProvider, string> = {
-  lastfm: 'Send plays to your Last.fm profile',
-  librefm: 'The free, open Last.fm alternative',
-  listenbrainz: 'Paste the user token from listenbrainz.org/settings',
-  gnufm: 'Any self-hosted GNU FM instance',
-  'listenbrainz-custom': 'Your own ListenBrainz server',
-};
-
-interface ScrobblerRowProps {
-  status: ProviderStatus;
-  busy: boolean;
-  awaitingApproval: boolean;
-  actionError: string | null;
-  onToggle: (enabled: boolean) => void;
-  onDisconnect: () => void;
-  onStartWebAuth: (baseUrl: string) => void;
-  onFinishWebAuth: () => void;
-  onConnectToken: (token: string, baseUrl: string) => void;
-  /** Private mode is on: the switch shows off, and the saved choice comes back after. */
-  paused: boolean;
-}
-
-const ScrobblerRow: React.FC<ScrobblerRowProps> = ({
-  status,
-  busy,
-  awaitingApproval,
-  actionError,
-  onToggle,
-  onDisconnect,
-  onStartWebAuth,
-  onFinishWebAuth,
-  onConnectToken,
-  paused,
-}) => {
-  const [baseUrl, setBaseUrl] = React.useState(status.baseUrl ?? '');
-  const [token, setToken] = React.useState('');
-  const tokenAuth = status.protocol === 'listenbrainz';
-
-  const secondary = !status.configured
-    ? 'This build ships without Last.fm API credentials'
-    : status.connected
-      ? `Connected as ${status.username ?? 'your account'}${
-          status.pending ? ` - ${status.pending} waiting to send` : ''
-        }${paused ? ' - Paused in private mode' : ''}`
-      : awaitingApproval
-        ? `Approve ${APP_DISPLAY_NAME} in your browser, then finish here`
-        : SCROBBLER_BLURBS[status.provider];
-
-  const connectDisabled =
-    busy ||
-    !status.configured ||
-    (status.selfHosted && !baseUrl.trim()) ||
-    (tokenAuth && !token.trim());
-
-  return (
-    <ListItem sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-      <ListItemIcon>
-        <Icon icon={scrobbleIcon} width={'2rem'} />
-      </ListItemIcon>
-      <ListItemText primary={status.label} secondary={secondary} />
-      <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: 'auto', mr: 0.5 }}>
-        {status.connected ? (
-          <>
-            <XTSwitch
-              checked={status.enabled && !paused}
-              disabled={paused}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => onToggle(e.target.checked)}
-            />
-            <Button size="small" variant="outlined" disabled={busy} onClick={onDisconnect}>
-              Disconnect
-            </Button>
-          </>
-        ) : (
-          <>
-            {status.selfHosted && (
-              <TextField
-                size="small"
-                placeholder="https://fm.example.org"
-                value={baseUrl}
-                onChange={e => setBaseUrl(e.target.value)}
-                sx={{ width: 220 }}
-              />
-            )}
-            {tokenAuth && (
-              <TextField
-                size="small"
-                type="password"
-                placeholder="User token"
-                value={token}
-                onChange={e => setToken(e.target.value)}
-                sx={{ width: 180 }}
-              />
-            )}
-            <Button
-              size="small"
-              variant={awaitingApproval ? 'contained' : 'outlined'}
-              disableElevation
-              disabled={connectDisabled}
-              startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
-              onClick={() => {
-                if (tokenAuth) {
-                  onConnectToken(token, baseUrl);
-                  setToken('');
-                } else if (awaitingApproval) {
-                  onFinishWebAuth();
-                } else {
-                  onStartWebAuth(baseUrl);
-                }
-              }}
-            >
-              {awaitingApproval ? "I've approved" : 'Connect'}
-            </Button>
-          </>
-        )}
-      </Stack>
-      {(actionError ?? status.lastError) && (
-        <Alert severity="error" variant="outlined" sx={{ width: '100%' }}>
-          {actionError ?? status.lastError}
-        </Alert>
-      )}
-    </ListItem>
-  );
-};
-
 const Settings: React.FC = () => {
   const [resetExpanded, setResetExpanded] = React.useState<boolean>(false);
   const [overlayEnabled, setOverlayEnabledState] = React.useState<boolean>(getOverlayEnabled);
@@ -825,10 +675,6 @@ const Settings: React.FC = () => {
   React.useEffect(() => onCloseToTrayChange(setCloseToTrayState), []);
   const [watchFolders, setWatchFoldersState] = React.useState<boolean>(getWatchFolders);
   const privateMode = usePrivateMode();
-  const [playbackHistory, setPlaybackHistoryState] =
-    React.useState<boolean>(getPlaybackHistoryEnabled);
-  const [playbackHistoryDays, setPlaybackHistoryDaysState] =
-    React.useState<number>(getPlaybackHistoryDays);
   const [artistImageFetchEnabled, setArtistImageFetchEnabledState] = React.useState<boolean>(
     getArtistImageFetchingEnabled()
   );
@@ -845,13 +691,6 @@ const Settings: React.FC = () => {
   const [missedArtists, setMissedArtists] = React.useState<number>(0);
   const [retryingArtists, setRetryingArtists] = React.useState<boolean>(false);
   const [lrclibCached, setLrclibCached] = React.useState<number>(0);
-  const [scrobbler, setScrobbler] = React.useState<ScrobblerStatus | null>(null);
-  const [scrobblerBusy, setScrobblerBusy] = React.useState<ScrobbleProvider | null>(null);
-  const [scrobblerError, setScrobblerError] = React.useState<{
-    provider: ScrobbleProvider;
-    message: string;
-  } | null>(null);
-  const [awaitingApproval, setAwaitingApproval] = React.useState<ScrobbleProvider | null>(null);
   const [signInProtection, setSignInProtection] = React.useState<SignInProtectionStatus | null>(
     null
   );
@@ -878,29 +717,6 @@ const Settings: React.FC = () => {
   );
   const { invokeEventToMainProcess, sendEventToMainProcess } = useIpc();
   const confirm = useConfirm();
-  // A shorter range deletes for good, so it asks first, naming how many go.
-  const handlePlaybackHistoryDays = async (next: number) => {
-    const shorter = next > 0 && (playbackHistoryDays === 0 || next < playbackHistoryDays);
-    if (shorter) {
-      const older = (await invokeEventToMainProcess('count-play-history-before', {
-        before: Date.now() - next * DAY_MS,
-      }).catch(() => 0)) as number;
-      if (older > 0) {
-        const ok = await confirm({
-          title: 'Delete older Playback History?',
-          message: `Delete ${older === 1 ? '1 song' : `${older} songs`} played more than ${keepLabel(next)} ago?`,
-          detail: 'Songs played since then are kept.',
-          confirmLabel: 'Delete',
-          destructive: true,
-        });
-        if (!ok) return;
-      }
-    }
-    setPlaybackHistoryDaysState(next);
-    setPlaybackHistoryDays(next);
-    if (shorter)
-      void invokeEventToMainProcess('prune-play-history', undefined).catch(() => undefined);
-  };
   const { state, dispatch } = useContext(store);
   const settingsScrollRef = React.useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
@@ -941,63 +757,7 @@ const Settings: React.FC = () => {
   const fullScanning = isScanningLibrary && scanMode === 'full';
   const [changelogOpen, setChangelogOpen] = React.useState(false);
   const [licensesOpen, setLicensesOpen] = React.useState(false);
-  const [backupBusy, setBackupBusy] = React.useState(false);
-  const [backupOpen, setBackupOpen] = React.useState(false);
-  const [backupDialog, setBackupDialog] = React.useState<{
-    mode: 'backup' | 'restore';
-    counts: BackupCounts;
-    file?: string;
-    createdAt?: number;
-    unsupported?: number;
-  } | null>(null);
-
-  // Main shows the file pickers and every result or error itself.
-  const openBackupDialog = async (mode: 'backup' | 'restore') => {
-    setBackupBusy(true);
-    try {
-      if (mode === 'backup') {
-        const counts = (await invokeEventToMainProcess(
-          'backup-summary',
-          undefined
-        )) as BackupCounts;
-        setBackupDialog({ mode, counts });
-        setBackupOpen(true);
-      } else {
-        const pick = (await invokeEventToMainProcess('restore-pick', undefined)) as {
-          file?: string;
-          counts?: BackupCounts;
-          createdAt?: number;
-          unsupported?: number;
-        };
-        if (pick?.file && pick.counts) {
-          setBackupDialog({
-            mode,
-            counts: pick.counts,
-            file: pick.file,
-            createdAt: pick.createdAt,
-            unsupported: pick.unsupported,
-          });
-          setBackupOpen(true);
-        }
-      }
-    } catch (err) {
-      console.error('Backup dialog failed to open:', err);
-    } finally {
-      setBackupBusy(false);
-    }
-  };
-  const confirmBackupDialog = async (parts: BackupPart[]) => {
-    const current = backupDialog;
-    setBackupOpen(false);
-    if (!current) return;
-    setBackupBusy(true);
-    // A successful restore relaunches the app from main, so this only returns otherwise.
-    await invokeEventToMainProcess(
-      current.mode === 'backup' ? 'backup-library' : 'restore-library',
-      { parts, file: current.file }
-    ).catch(() => undefined);
-    setBackupBusy(false);
-  };
+  const { openBackupDialog, backupBusy, backupDialog } = useBackupDialog();
   const applyingArtistRules = isScanningLibrary && scanMode === 'artists';
   const theme = useTheme();
   const currOs = os.type();
@@ -1079,37 +839,7 @@ const Settings: React.FC = () => {
     invokeEventToMainProcess('get-sign-in-protection')
       .then((p: unknown) => setSignInProtection(p as SignInProtectionStatus))
       .catch(() => undefined);
-    // Submissions fail in the background with no event to listen for.
-    const refresh = () => {
-      invokeEventToMainProcess('scrobbler-status')
-        .then((s: unknown) => setScrobbler(s as ScrobblerStatus))
-        .catch(() => undefined);
-    };
-    refresh();
-    const id = setInterval(refresh, 5000);
-    return () => clearInterval(id);
   }, [invokeEventToMainProcess]);
-
-  const runScrobblerAction = React.useCallback(
-    async (provider: ScrobbleProvider, action: () => Promise<unknown>) => {
-      setScrobblerBusy(provider);
-      setScrobblerError(null);
-      try {
-        const result = await action();
-        if (result) setScrobbler(result as ScrobblerStatus);
-      } catch (err) {
-        // ipcRenderer.invoke wraps the thrown message in its own boilerplate.
-        const msg = err instanceof Error ? err.message : String(err);
-        setScrobblerError({
-          provider,
-          message: msg.replace(/^Error invoking remote method '[^']*':\s*(Error:\s*)?/, ''),
-        });
-      } finally {
-        setScrobblerBusy(null);
-      }
-    },
-    []
-  );
 
   const handleResetExpansion = (): void => {
     setResetExpanded(prevExpanded => !prevExpanded);
@@ -1901,70 +1631,7 @@ const Settings: React.FC = () => {
         </ListItem>
       </List>
     ),
-    scrobbling: () => (
-      <List>
-        {(scrobbler ?? []).map(s => (
-          <ScrobblerRow
-            key={s.provider}
-            status={s}
-            busy={scrobblerBusy === s.provider}
-            awaitingApproval={awaitingApproval === s.provider}
-            paused={privateMode}
-            actionError={scrobblerError?.provider === s.provider ? scrobblerError.message : null}
-            onToggle={enabled =>
-              runScrobblerAction(s.provider, () =>
-                invokeEventToMainProcess('scrobbler-set-enabled', {
-                  provider: s.provider,
-                  enabled,
-                })
-              )
-            }
-            onDisconnect={async () => {
-              const ok = await confirm({
-                title: 'Disconnect',
-                message: `Disconnect from ${s.label}?`,
-                detail:
-                  'Your saved sign-in is removed. Listens stop being sent until you connect again.',
-                confirmLabel: 'Disconnect',
-                destructive: true,
-              });
-              if (!ok) return;
-              void runScrobblerAction(s.provider, () =>
-                invokeEventToMainProcess('scrobbler-disconnect', { provider: s.provider })
-              );
-            }}
-            onStartWebAuth={baseUrl =>
-              runScrobblerAction(s.provider, async () => {
-                await invokeEventToMainProcess('scrobbler-auth-start', {
-                  provider: s.provider,
-                  baseUrl,
-                });
-                setAwaitingApproval(s.provider);
-                return null;
-              })
-            }
-            onFinishWebAuth={() =>
-              runScrobblerAction(s.provider, async () => {
-                const status = await invokeEventToMainProcess('scrobbler-auth-finish', {
-                  provider: s.provider,
-                });
-                setAwaitingApproval(null);
-                return status;
-              })
-            }
-            onConnectToken={(token, baseUrl) =>
-              runScrobblerAction(s.provider, () =>
-                invokeEventToMainProcess('scrobbler-connect-token', {
-                  provider: s.provider,
-                  token,
-                  baseUrl,
-                })
-              )
-            }
-          />
-        ))}
-      </List>
-    ),
+    scrobbling: () => <ScrobblingSettings />,
     online: () => (
       <List>
         <Box component="li" sx={featureGroupSx}>
@@ -2114,61 +1781,7 @@ const Settings: React.FC = () => {
             sx={{ mr: 0.5 }}
           />
         </ListItem>
-        <Box component="li" sx={featureGroupSx}>
-          <List disablePadding>
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={historyIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                id="switch-list-label-playback-history"
-                primary="Playback History"
-                secondary="Keep a list of the songs you play and skip. Smart playlists and other features that look back at what you played need it."
-              />
-              {/* Open works with it off too, so a list kept earlier can still be seen and cleared. */}
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={() => void navigate('/main_window/history')}
-                sx={{ mr: 2, flexShrink: 0 }}
-              >
-                Open
-              </Button>
-              <XTSwitch
-                checked={playbackHistory}
-                onChange={e => {
-                  setPlaybackHistoryState(e.target.checked);
-                  setPlaybackHistoryEnabled(e.target.checked);
-                }}
-                inputProps={{ 'aria-labelledby': 'switch-list-label-playback-history' }}
-                sx={{ mr: 0.5 }}
-              />
-            </ListItem>
-            <Collapse in={playbackHistory} unmountOnExit>
-              <List disablePadding sx={subOptionsSx}>
-                <SettingsSubRow
-                  icon={keepForIcon}
-                  label="Keep history for"
-                  labelId="select-playback-history-days"
-                >
-                  <Select
-                    size="small"
-                    value={playbackHistoryDays}
-                    onChange={e => void handlePlaybackHistoryDays(Number(e.target.value))}
-                    inputProps={{ 'aria-labelledby': 'select-playback-history-days' }}
-                    sx={{ minWidth: 120 }}
-                  >
-                    {PLAYBACK_HISTORY_DAY_OPTIONS.map(days => (
-                      <MenuItem key={days} value={days}>
-                        {keepLabel(days)}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </SettingsSubRow>
-              </List>
-            </Collapse>
-          </List>
-        </Box>
+        <PlaybackHistorySettings onOpen={() => void navigate('/main_window/history')} />
         <ListItem>
           <ListItemIcon>
             <Icon icon={lockIcon} width={'2rem'} />
@@ -2634,15 +2247,7 @@ const Settings: React.FC = () => {
         stableOnly={appInfo?.channel === 'stable'}
       />
       <LicensesDialog open={licensesOpen} onClose={() => setLicensesOpen(false)} />
-      <BackupDialog
-        open={backupOpen}
-        mode={backupDialog?.mode ?? 'backup'}
-        counts={backupDialog?.counts ?? NO_COUNTS}
-        createdAt={backupDialog?.createdAt}
-        unsupported={backupDialog?.unsupported}
-        onClose={() => setBackupOpen(false)}
-        onConfirm={confirmBackupDialog}
-      />
+      {backupDialog}
 
       <DuplicateTracksDialog open={duplicatesOpen} onClose={() => setDuplicatesOpen(false)} />
 

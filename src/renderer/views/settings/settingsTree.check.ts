@@ -10,6 +10,8 @@ const SOURCES = [
   'src/renderer/views/settings/TransitionsPage.tsx',
   'src/renderer/views/settings/LeftMenuPage.tsx',
   'src/renderer/views/settings/OnlineTagsSettings.tsx',
+  'src/renderer/views/settings/PlaybackHistorySettings.tsx',
+  'src/renderer/views/settings/ScrobblingSettings.tsx',
   'src/renderer/components/MusicSourcesSection.tsx',
   // Scrobbling's rows are named by the provider labels here.
   'src/main/modules/Scrobbler.ts',

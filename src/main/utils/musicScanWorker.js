@@ -367,7 +367,7 @@ async function runBasicScan(db, folders, config, supportedFileTypes) {
   const total = newFiles.length + staleHashes.length + reread.length;
   let scanned = 0;
   let processed = 0;
-  process.parentPort.postMessage({ type: 'progress', scanned: 0, total });
+  process.parentPort.postMessage({ type: 'progress', scanned: 0, total, processed: 0 });
 
   const setHash = db.prepare('UPDATE Track SET FileHash = ? WHERE Id = ?');
   for (const track of staleHashes) {
@@ -459,7 +459,7 @@ async function runFullScan(db, folders, config, supportedFileTypes) {
   const total = [...filesByFolder.values()].reduce((n, files) => n + files.length, 0);
   let scanned = 0;
   let processed = 0;
-  process.parentPort.postMessage({ type: 'progress', scanned: 0, total });
+  process.parentPort.postMessage({ type: 'progress', scanned: 0, total, processed: 0 });
 
   for (const [folderUri, supportedFiles] of filesByFolder) {
     let folderScanned = 0;
@@ -518,7 +518,7 @@ async function runFileScan(db, files, config) {
   const total = files.length;
   let scanned = 0;
   let processed = 0;
-  process.parentPort.postMessage({ type: 'progress', scanned: 0, total });
+  process.parentPort.postMessage({ type: 'progress', scanned: 0, total, processed: 0 });
 
   for (const filePath of files) {
     try {
@@ -577,7 +577,7 @@ async function runArtistRules(db, config) {
   const total = tracks.length;
   let scanned = 0;
   let processed = 0;
-  process.parentPort.postMessage({ type: 'progress', scanned: 0, total });
+  process.parentPort.postMessage({ type: 'progress', scanned: 0, total, processed: 0 });
 
   const setRaw = db.prepare('UPDATE Track SET RawArtist = ?, RawAlbumArtist = ? WHERE Id = ?');
   const setTrackArtist = db.prepare('UPDATE Track SET ArtistId = ? WHERE Id = ?');

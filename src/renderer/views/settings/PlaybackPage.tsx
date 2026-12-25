@@ -45,7 +45,7 @@ import {
 } from './SettingsList';
 import { SETTINGS_PAGES } from './settingsTree';
 
-const NORMALIZATION_CHOICES: Choice<Normalization>[] = [
+export const NORMALIZATION_CHOICES: Choice<Normalization>[] = [
   { value: 'off', label: 'Off' },
   { value: 'track', label: 'Track', detail: 'Every song at the same loudness' },
   {

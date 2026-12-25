@@ -30,7 +30,8 @@ export function registerSourceIpc(
     }
   });
 
-  ipcMain.handle('add-source', async (_e, { type, baseUrl, username, password, token, metadata }) => {
+  ipcMain.handle('add-source', async (_e, args) => {
+    const { type, baseUrl, username, password, token, metadata, skipSync } = args;
     if (!baseUrl || typeof baseUrl !== 'string') {
       return { success: false, error: 'Server address is required' };
     }
@@ -45,7 +46,8 @@ export function registerSourceIpc(
       config: metadata ? { metadata } : undefined,
     });
     // Sync straight away; an empty server in the list looks like a failure.
-    if (result.success) {
+    // Onboarding opts out: a sync locks the other add buttons, and it scans once itself.
+    if (result.success && !skipSync) {
       void sources.syncSource(result.sourceId, mainWin, {
         librarySettings: getLibrarySettings(),
       });

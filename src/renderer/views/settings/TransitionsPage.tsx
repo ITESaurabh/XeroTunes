@@ -27,7 +27,7 @@ import {
 } from './SettingsList';
 import { QUIET_SWITCH } from './settingsSx';
 
-const AUTO_CHOICES: Choice<AutoCrossfade>[] = [
+export const AUTO_CHOICES: Choice<AutoCrossfade>[] = [
   { value: 'off', label: 'Off', detail: 'Songs join without a gap' },
   { value: 'all', label: 'All songs' },
   {

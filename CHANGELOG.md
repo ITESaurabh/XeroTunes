@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Added restoring a backup from first-time setup.
+
+### Changed
+
+- Improved first-time setup with colour themes, servers, online lookups and playback options.
+
+### Fixed
+
+- Fixed Playback settings splitting icons and text onto separate lines in a narrow window.
+
 ## [v0.95.0-beta.1]
 
 ### Changed

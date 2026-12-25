@@ -1,5 +1,10 @@
 import { alpha, type Theme } from '@mui/material';
 
+// Windows 11 Settings' drill-in: the page swaps at once and the new one slides in from the
+// side it is entered from, on Fluent's decelerate curve.
+export const DRILL = { duration: 0.3, ease: [0.1, 0.9, 0.2, 1] as const };
+export const DRILL_X = 40;
+
 /**
  * Panels set into a Settings section: a step darker than the section in both
  * modes. Paper alone is near-white in light mode, the same as the page.

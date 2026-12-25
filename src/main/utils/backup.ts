@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 import db from '../db';
-import { APP_CONF_FOLDER, STREAM_ART_DIR } from '../../config/core_config';
+import { APP_CONF_FOLDER, FIRSTRUN_FILE, STREAM_ART_DIR } from '../../config/core_config';
 import { DEFAULT_APP_SETTINGS } from '../../config/app_settings';
 import { BACKUP_PARTS, type BackupCounts, type BackupPart } from '../../config/backupParts';
 import { MOOD_VERSION } from '../../config/mood';
@@ -716,6 +716,11 @@ export function registerBackupIpc(mainWin: BrowserWindow, deps: FavouriteDeps): 
         noLink: true,
       });
       for (const [target, data] of deferred) fs.writeFileSync(target, data);
+      // Restored from onboarding, which would otherwise start over after the relaunch.
+      if (!fs.existsSync(FIRSTRUN_FILE)) {
+        const done = { version: app.getVersion(), completedAt: Date.now() };
+        fs.writeFileSync(FIRSTRUN_FILE, JSON.stringify(done, null, 2));
+      }
       app.relaunch();
       app.exit(0);
       return { success: true };
