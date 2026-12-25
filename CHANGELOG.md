@@ -9,6 +9,7 @@
 ### Fixed
 
 - Fixed the app's name showing in lowercase on macOS.
+- Fixed the `.rpm` failing to install when XeroTunes Beta is installed.
 
 ## [v1.0.0] - 2026-12-25
 
