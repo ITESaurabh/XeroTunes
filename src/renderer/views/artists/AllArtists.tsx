@@ -26,7 +26,6 @@ export interface Artist {
 
 const CARD_MIN_WIDTH = 148;
 const GAP = 14;
-const PADDING = 16;
 const TEXT_AREA_HEIGHT = 70;
 function calcLayout(containerWidth: number): {
   colCount: number;
@@ -64,7 +63,7 @@ const ArtistCard: React.FC<ArtistCardProps> = React.memo(({ artist, width, onCli
       onMouseLeave={handleMouseLeave}
       sx={{
         width,
-        borderRadius: 0.5,
+        borderRadius: 1,
         overflow: 'hidden',
         position: 'relative',
         outline: theme =>
@@ -97,7 +96,7 @@ const ArtistCard: React.FC<ArtistCardProps> = React.memo(({ artist, width, onCli
         <Avatar
           sx={{ width: '100%', height: '100%' }}
           alt={artist.Name}
-          src={imageSrc}
+          src={imageSrc ?? undefined}
           variant="circular"
         />
       </Box>
@@ -150,11 +149,7 @@ Cell.displayName = 'Cell';
 
 const ScrollContainer = React.forwardRef<HTMLDivElement, React.HTMLProps<HTMLDivElement>>(
   ({ style, ...rest }, ref) => (
-    <div
-      {...rest}
-      ref={ref}
-      style={{ ...style, overflowY: 'auto', overflowX: 'hidden' }}
-    />
+    <div {...rest} ref={ref} style={{ ...style, overflowY: 'auto', overflowX: 'hidden' }} />
   )
 );
 ScrollContainer.displayName = 'ScrollContainer';
@@ -279,7 +274,15 @@ const AllArtists: React.FC<AllArtistsProps> = ({ showAlbumsOnly = false }) => {
       sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
     >
       <PageToolbar title={`${showAlbumsOnly ? 'Album Artists' : 'Artists'} (${filtered.length})`} />
-      <Box sx={{ flex: 1, minHeight: 0, px: `${PADDING}px` }}>
+      {/* The table pages' insets, less the last column's trailing GAP on the right. */}
+      <Box
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          pl: { xs: 2, sm: 3 },
+          pr: { xs: `${16 - GAP}px`, sm: `${24 - GAP}px` },
+        }}
+      >
         <FloatingScrollbar targetRef={scrollerRef} sections={sections} />
         <AutoSizer onResize={handleResize}>
           {({ height, width }: { height: number; width: number }) => {

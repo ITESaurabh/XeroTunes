@@ -1,12 +1,21 @@
 import './config/appIdentity';
-import { app, BrowserWindow, ipcMain, screen, nativeTheme } from 'electron';
+import { app, BrowserWindow, ipcMain, type IpcMainEvent, nativeTheme } from 'electron';
 import minimist from 'minimist';
 import { IDENTITY } from './config/channel';
 import { execSync, execFileSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
-import mainIpcs, { registerSettingsIpc } from './main/utils/mainProcess';
+import mainIpcs, {
+  openPaths,
+  registerSettingsIpc,
+  lastWindowPlacement,
+} from './main/utils/mainProcess';
+import { SUPPORTED_EXTENSIONS } from './main/utils/libraryRules';
+import qualityWorkerIpcs from './main/utils/qualityWorker';
+import { registerTagManagerIpc } from './main/ipc/tagManager';
+import { registerHelpIpc } from './main/ipc/help';
 import { installAppMenu } from './main/utils/appMenu';
+import { initUpdater } from './main/modules/Updater';
 import { OS_WINDOWS } from './config/constants';
 import os from 'os';
 const currOS = os.type();
@@ -15,6 +24,9 @@ const currOS = os.type();
 declare const MAIN_WINDOW_WEBPACK_ENTRY: string;
 declare const MINI_PLAYER_WEBPACK_ENTRY: string;
 declare const OVERLAY_WEBPACK_ENTRY: string;
+declare const QUALITY_WORKER_WEBPACK_ENTRY: string;
+declare const TAG_MANAGER_WEBPACK_ENTRY: string;
+declare const HELP_WEBPACK_ENTRY: string;
 
 const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.aac', '.flac', '.webm', '.m4a'];
 
@@ -28,7 +40,7 @@ function extractFileArg(argv: string[]): string | null {
       const resolved = path.resolve(arg);
       if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) return resolved;
     } catch {
-      /* not a usable path — keep scanning */
+      /* not a usable path; keep scanning */
     }
   }
   return null;
@@ -55,7 +67,7 @@ function handleSquirrelEvent(): boolean {
     }
   };
 
-  // Passed as an argv array, not a shell string - cmd.exe would strip the
+  // Passed as an argv array, not a shell string: cmd.exe would strip the
   // quotes around "%1", breaking any file path that contains a space.
   const reg = (args: string[]) => {
     try {
@@ -79,13 +91,15 @@ function handleSquirrelEvent(): boolean {
   const capabilitiesRoot = `HKCU\\Software\\${IDENTITY.menuKey}\\Capabilities`;
   const iconPath = path.join(path.dirname(exePath), 'resources', 'XeroTunesLogo.ico');
   const icon = fs.existsSync(iconPath) ? iconPath : exePath;
+  const fileIconPath = path.join(path.dirname(exePath), 'resources', 'defaultAA.ico');
+  const fileIcon = fs.existsSync(fileIconPath) ? fileIconPath : icon;
 
   switch (squirrelEvent) {
     case '--squirrel-install':
     case '--squirrel-updated': {
       run(`"${updateExe}" --createShortcut="${exeName}" --shortcut-locations=Desktop,StartMenu`);
 
-      // app icon for windows installed apps
+      // Icon for the app's entry in Windows' installed-apps list.
       if (fs.existsSync(iconPath)) {
         try {
           fs.copyFileSync(iconPath, path.resolve(exePath, '..', '..', 'app.ico'));
@@ -104,7 +118,7 @@ function handleSquirrelEvent(): boolean {
       // without stealing the current default handler.
       regWrite(progIdRoot, null, `${IDENTITY.productName} Audio File`);
       regWrite(progIdRoot, 'FriendlyTypeName', `${IDENTITY.productName} Audio File`);
-      regWrite(`${progIdRoot}\\DefaultIcon`, null, icon);
+      regWrite(`${progIdRoot}\\DefaultIcon`, null, fileIcon);
       regWrite(`${progIdRoot}\\shell\\open\\command`, null, `"${exePath}" "%1"`);
 
       // Register the ProgID as an opener for each extension, and declare the
@@ -153,7 +167,7 @@ function handleSquirrelEvent(): boolean {
 }
 
 if (handleSquirrelEvent()) {
-  // Squirrel lifecycle event handled — app will quit, nothing more to do.
+  // Squirrel lifecycle event handled; the app quits, nothing more to do.
 }
 
 // app.setName + setAppUserModelId run in ./config/appIdentity (imported first).
@@ -170,9 +184,15 @@ const parsedArgs = minimist(process.argv.slice(1), {
   alias: { help: 'h', version: 'v', file: 'f' },
 });
 
-// Lets tooling drive the dev renderer over CDP (docs/spikes/*.js use it).
 if (process.env.NODE_ENV === 'development') {
   app.commandLine.appendSwitch('remote-debugging-port', '9222');
+}
+
+// enumerateDevices() starts the video capture service, which then holds a ~15 MB
+// process for the app's life. No camera is used, and in-process it measured no bigger.
+// Not on macOS: the in-process thread has no CFRunLoop, so enumerateDevices() crashes the app.
+if (process.platform !== 'darwin') {
+  app.commandLine.appendSwitch('enable-features', 'RunVideoCaptureServiceInBrowserProcess');
 }
 
 const isSingleInstance = app.requestSingleInstanceLock();
@@ -203,7 +223,7 @@ app.on('second-instance', (_event, commandLine) => {
     // Prefer an already-open full player; otherwise route to the mini player,
     // reusing one if open.
     if (mainWin && !mainWin.isDestroyed()) {
-      mainWin.webContents.send('play-external-file', fileArg);
+      void openPaths([fileArg]);
       focusWindow(mainWin);
     } else if (miniWin && !miniWin.isDestroyed()) {
       miniWin.webContents.send('play-mini', fileArg);
@@ -218,10 +238,97 @@ app.on('second-instance', (_event, commandLine) => {
   focusExistingWindow();
 });
 
-// Settings IPC must exist in both modes — the mini player (--file launch)
-// never calls mainIpcs, which used to leave these handlers unregistered.
-// Registered here (not in createWindow) so macOS 'activate' can't double it.
+const isAudioFile = (p: string) => SUPPORTED_EXTENSIONS.includes(path.extname(p).toLowerCase());
+
+let openedPaths: string[] = [];
+let openedTimer: ReturnType<typeof setTimeout> | undefined;
+// Both renderers send mini-player-ready once their play listeners are mounted.
+const readyRenderers = new WeakSet<Electron.WebContents>();
+
+const isReadyWin = (win: BrowserWindow | null): win is BrowserWindow =>
+  !!win && !win.isDestroyed() && readyRenderers.has(win.webContents);
+
+function deliverOpenedPaths() {
+  if (!openedPaths.length || !app.isReady()) return;
+  const paths = openedPaths;
+  const file = paths.find(isAudioFile);
+  if (isReadyWin(mainWin)) {
+    void openPaths(paths);
+    focusWindow(mainWin);
+  } else if (isReadyWin(miniWin)) {
+    if (file) miniWin.webContents.send('play-mini', file);
+    focusWindow(miniWin);
+  } else if ([mainWin, miniWin, loadingWin].some(w => w && !w.isDestroyed())) {
+    return; // Still starting; mini-player-ready delivers them.
+  } else {
+    // Like a cold start: a song opens the mini player, a folder the full one.
+    parsedArgs['file'] = file;
+    createWindow();
+    if (!file) return;
+  }
+  openedPaths = [];
+}
+
+// Finder sends one event per file and openPaths replaces the queue, so wait for the last.
+function deliverOpenedPathsSoon() {
+  clearTimeout(openedTimer);
+  openedTimer = setTimeout(deliverOpenedPaths, 100);
+}
+
+// Registered before 'ready': on a cold start macOS sends the files before it fires.
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  // Cold start: the first song goes to the mini player, the rest are dropped, as on Windows.
+  if (!app.isReady() && isAudioFile(filePath)) {
+    parsedArgs['file'] ??= filePath;
+    return;
+  }
+  openedPaths.push(filePath);
+  deliverOpenedPathsSoon();
+});
+
+ipcMain.on('mini-player-ready', event => {
+  readyRenderers.add(event.sender);
+  deliverOpenedPathsSoon();
+});
+
+// Both modes need settings IPC, and the mini player (--file launch) never calls mainIpcs.
+// Registered here, not in createWindow, so macOS 'activate' can't register it twice.
 registerSettingsIpc();
+
+// Every window's title bar sends these, so each acts on the window that sent it.
+const senderWin = (e: IpcMainEvent) => BrowserWindow.fromWebContents(e.sender);
+ipcMain.on('minimize', e => senderWin(e)?.minimize());
+ipcMain.on('maximize', e => {
+  const win = senderWin(e);
+  if (!win) return;
+  if (win.isMaximized()) {
+    win.unmaximize();
+    win.center();
+  } else {
+    win.maximize();
+  }
+});
+ipcMain.on('closeWindow', e => senderWin(e)?.close());
+
+function samePage(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.origin === y.origin && x.pathname === y.pathname;
+  } catch {
+    return false;
+  }
+}
+
+// Every window runs with Node, so a page it navigates to (a dropped file, a
+// dragged-in link) would too. HashRouter routes and dev reloads stay on the page.
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', (event, url) => {
+    if (!samePage(url, contents.getURL())) event.preventDefault();
+  });
+});
 
 function createWindow() {
   loadingWin = new BrowserWindow({
@@ -239,7 +346,9 @@ function createWindow() {
     icon: './assets/logo/XeroTunesLogo.png',
   });
 
-  loadingWin.loadFile(path.join(__dirname, 'loader.html'));
+  loadingWin
+    .loadFile(path.join(__dirname, 'loader.html'))
+    .catch(err => console.error('[loader] Load failed:', err));
 
   loadingWin.once('ready-to-show', () => {
     loadingWin!.show();
@@ -273,13 +382,13 @@ function createWindow() {
           },
         });
         if (currOS === OS_WINDOWS) {
-          miniWin!.setAppDetails({
+          miniWin.setAppDetails({
             appId: IDENTITY.appId,
             relaunchDisplayName: `${IDENTITY.productName} Mini`,
           });
         }
         // Wait for the renderer to mount its play-mini listener before sending
-        // the track — dom-ready fires before React effects run, so sending
+        // the track; dom-ready fires before React effects run, so sending
         // there can drop the message and leave the player empty.
         ipcMain.once('mini-player-ready', () => {
           miniWin!.show();
@@ -287,7 +396,7 @@ function createWindow() {
           loadingWin!.hide();
           loadingWin!.close();
         });
-        miniWin!.webContents.on('before-input-event', (event, input) => {
+        miniWin.webContents.on('before-input-event', (event, input) => {
           if (
             (input.control && input.shift && input.key.toLowerCase() === 'i') ||
             input.key === 'F12'
@@ -296,22 +405,13 @@ function createWindow() {
             event.preventDefault();
           }
         });
-        ipcMain.on('minimize', () => miniWin!.minimize());
-        ipcMain.on('maximize', () => {
-          if (miniWin!.isMaximized()) {
-            miniWin!.unmaximize();
-            miniWin!.center();
-          } else {
-            miniWin!.maximize();
-          }
+        // Closing the mini player quits, even on macOS, where closing the last window doesn't.
+        miniWin.on('closed', () => {
+          if (!mainWin || mainWin.isDestroyed()) app.quit();
         });
-        ipcMain.on('closeWindow', () => {
-          miniWin!.close();
-        });
-        ipcMain.on('add-track', (_e, message) => {
-          miniWin!.webContents.send('play-mini', message);
-        });
-        miniWin!.loadURL(MINI_PLAYER_WEBPACK_ENTRY);
+        miniWin
+          .loadURL(MINI_PLAYER_WEBPACK_ENTRY)
+          .catch(err => console.error('[mini-player] Load failed:', err));
       });
     } else {
       miniWin.show();
@@ -320,15 +420,17 @@ function createWindow() {
     return;
   }
 
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { width, height } = primaryDisplay.workAreaSize;
-
   loadingWin.once('show', () => {
+    const { workArea, maximized } = lastWindowPlacement();
+    const width = workArea.width - 200;
+    const height = workArea.height - 100;
     mainWin = new BrowserWindow({
       minWidth: 450,
       minHeight: 400,
-      width: width - 200,
-      height: height - 100,
+      x: workArea.x + Math.round((workArea.width - width) / 2),
+      y: workArea.y + Math.round((workArea.height - height) / 2),
+      width,
+      height,
       show: false,
       backgroundColor: '#201e23',
       opacity: 1,
@@ -344,28 +446,34 @@ function createWindow() {
         scrollBounce: true,
       },
     });
-    mainWin!.setMenu(null);
+    mainWin.setMenu(null);
     if (currOS === OS_WINDOWS) {
-      mainWin!.setAppDetails({
+      mainWin.setAppDetails({
         appId: IDENTITY.appId,
         relaunchDisplayName: IDENTITY.productName,
       });
     }
-    mainWin!.once('ready-to-show', () => {
+    mainWin.once('ready-to-show', () => {
+      if (maximized) mainWin!.maximize();
       mainWin!.show();
       loadingWin!.hide();
       loadingWin!.close();
     });
 
-    // relocating all IPC Events to mainProcess file to declutter this file
-    mainIpcs(mainWin!, OVERLAY_WEBPACK_ENTRY);
-    mainWin!.loadURL(MAIN_WINDOW_WEBPACK_ENTRY);
+    mainIpcs(mainWin, OVERLAY_WEBPACK_ENTRY);
+    qualityWorkerIpcs(mainWin, QUALITY_WORKER_WEBPACK_ENTRY);
+    registerTagManagerIpc(mainWin, TAG_MANAGER_WEBPACK_ENTRY);
+    registerHelpIpc(mainWin, HELP_WEBPACK_ENTRY);
+    mainWin
+      .loadURL(MAIN_WINDOW_WEBPACK_ENTRY)
+      .catch(err => console.error('[main-window] Load failed:', err));
   });
 }
 
 app.on('ready', () => {
   // A getter, not a window: the menu is up before the first window exists.
   installAppMenu(() => mainWin);
+  initUpdater(() => mainWin);
   createWindow();
 });
 

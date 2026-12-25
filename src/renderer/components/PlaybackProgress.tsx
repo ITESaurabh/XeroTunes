@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
 import LinearProgress from '@mui/material/LinearProgress';
 import Typography from '@mui/material/Typography';
 import { styled } from '@mui/material/styles';
 import { Icon } from '@iconify/react';
 import liveIcon from '@iconify/icons-fluent/live-24-filled';
+import { getShowTotalTime, setShowTotalTime } from '../utils/LocStoreUtil';
 
 const formatDuration = (value: number): string => {
   const safe = Number.isFinite(value) && value > 0 ? value : 0;
@@ -26,6 +28,8 @@ const Root = styled(Box, { shouldForwardProp: prop => prop !== 'inline' })<{ inl
       '& .pp-times > *:last-child': { order: 3 },
       // Tabular figures so the bar does not shift as the digits tick over.
       '& .pp-times > *': { flexShrink: 0, fontVariantNumeric: 'tabular-nums' },
+      // The bar is beside the times here, not above, so the hit area can centre.
+      '& .pp-times button::after': { top: 'calc(50% - 22px)' },
     }),
   })
 );
@@ -101,11 +105,29 @@ const TimeRow = styled(Box)({
   marginTop: -4,
 });
 
-const TimeText = styled(Typography)({
+const TimeText = styled(Typography)(({ theme }) => ({
   fontSize: '0.75rem',
-  opacity: 0.38,
+  // 38% black on the light glass is 2.7:1.
+  ...(theme.palette.mode === 'light' ? { color: theme.palette.text.secondary } : { opacity: 0.38 }),
   fontWeight: 500,
   letterSpacing: 0.2,
+  '&:has(.Mui-focusVisible)': { opacity: 1, color: theme.palette.text.primary },
+}));
+
+const TimeToggle = styled(ButtonBase)({
+  display: 'block',
+  font: 'inherit',
+  letterSpacing: 'inherit',
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    top: 0,
+    left: '50%',
+    width: '100%',
+    minWidth: 44,
+    height: 44,
+    transform: 'translateX(-50%)',
+  },
 });
 
 const LiveRow = styled(Box)(({ theme }) => ({
@@ -131,9 +153,11 @@ const LiveMark = styled(Box, {
 }));
 
 interface PlaybackProgressProps {
-  audioRef: React.RefObject<HTMLAudioElement>;
+  audioRef: React.RefObject<HTMLAudioElement | null>;
   duration: number;
   trackId?: string | number | null;
+  /** Bumped when audioRef moves to the other deck. A crossfaded skip moves it after trackId changes. */
+  deckSwaps?: number;
   /** Internet radio: no seeking, no end to count down to. */
   isLive?: boolean;
   /** Streamed from a server: it takes a moment to start and can run dry mid-track. */
@@ -144,12 +168,13 @@ interface PlaybackProgressProps {
   onSeekCommit: (_pos: number) => void;
 }
 
-// PlaybackProgress drives the slider via direct DOM mutation — `position` is
-// never React state, so audio `timeupdate` ticks (4 Hz) cause zero re-renders.
+// Drives the slider via direct DOM mutation: `position` is never React state,
+// so audio `timeupdate` ticks (4 Hz) cause no re-renders.
 const PlaybackProgress = React.memo(function PlaybackProgress({
   audioRef,
   duration,
   trackId,
+  deckSwaps,
   isLive,
   isRemote,
   paused,
@@ -170,6 +195,12 @@ const PlaybackProgress = React.memo(function PlaybackProgress({
   durationRef.current = duration;
   const isLiveRef = useRef(isLive);
   isLiveRef.current = isLive;
+  const [showTotal, setShowTotal] = useState(getShowTotalTime);
+
+  const toggleShowTotal = () => {
+    setShowTotal(!showTotal);
+    setShowTotalTime(!showTotal);
+  };
 
   const applyElastic = useCallback(() => {
     if (fillRef.current) fillRef.current.style.transition = FILL_ELASTIC;
@@ -239,9 +270,10 @@ const PlaybackProgress = React.memo(function PlaybackProgress({
       audio.removeEventListener('canplay', stop);
       audio.removeEventListener('pause', stop);
     };
-  }, [audioRef, trackId, isLive, isRemote]);
+  }, [audioRef, trackId, deckSwaps, isLive, isRemote]);
 
-  // Subscribe to timeupdate — DOM only, no React render
+  // Subscribe to timeupdate: DOM only, no React render.
+  // trackId and deckSwaps: a swap moves audioRef to the other deck.
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -251,13 +283,12 @@ const PlaybackProgress = React.memo(function PlaybackProgress({
     };
     audio.addEventListener('timeupdate', onTimeUpdate);
     return () => audio.removeEventListener('timeupdate', onTimeUpdate);
-  }, [audioRef, paint]);
+  }, [audioRef, paint, trackId, deckSwaps]);
 
-  // Reset paint on new track / duration arrival, and once the fill comes back
-  // after buffering swapped it out.
+  // Repaint on new track or duration, and when the fill or time-left label remounts.
   useEffect(() => {
     paint(audioRef.current?.currentTime ?? 0);
-  }, [trackId, duration, buffering, paint, audioRef]);
+  }, [trackId, duration, buffering, showTotal, paint, audioRef]);
 
   const seekFromClientX = useCallback((clientX: number): number | null => {
     const el = trackRef.current;
@@ -368,7 +399,19 @@ const PlaybackProgress = React.memo(function PlaybackProgress({
             {buffering ? 'Buffering' : 'Live'}
           </LiveRow>
         ) : (
-          <TimeText>{buffering ? 'Buffering' : <span ref={remTextRef}>-0:00</span>}</TimeText>
+          <TimeText>
+            {buffering ? (
+              'Buffering'
+            ) : (
+              <TimeToggle
+                disableRipple
+                title={showTotal ? 'Show time left' : 'Show track length'}
+                onClick={toggleShowTotal}
+              >
+                {showTotal ? formatDuration(duration) : <span ref={remTextRef}>-0:00</span>}
+              </TimeToggle>
+            )}
+          </TimeText>
         )}
       </TimeRow>
     </Root>

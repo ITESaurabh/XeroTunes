@@ -223,7 +223,12 @@ function SortFilterPanel({
 
 export default function LibraryToolbar(props: LibraryToolbarProps) {
   const { sort, filter, search, onSearchChange, shown, total } = props;
-  const [panel, setPanel] = useState<{ el: HTMLElement; kind: 'columns' | 'sort' } | null>(null);
+  // Closing keeps the last panel; clearing it flashes the sort panel during the fade-out.
+  const [panel, setPanel] = useState<{
+    el: HTMLElement;
+    kind: 'columns' | 'sort';
+    open: boolean;
+  } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
 
   const hiddenCount = props.columns.filter(c => props.visibility[c.key] === false).length;
@@ -299,7 +304,7 @@ export default function LibraryToolbar(props: LibraryToolbarProps) {
       <Tooltip title="Columns">
         <IconButton
           aria-label="Columns"
-          onClick={e => setPanel({ el: e.currentTarget, kind: 'columns' })}
+          onClick={e => setPanel({ el: e.currentTarget, kind: 'columns', open: true })}
         >
           <Badge badgeContent={hiddenCount} color="primary" variant="dot" invisible={!hiddenCount}>
             <Icon icon={columnsIcon} width={24} />
@@ -311,16 +316,16 @@ export default function LibraryToolbar(props: LibraryToolbarProps) {
         <IconButton
           aria-label="Sort and filter"
           color={filter || sort.key ? 'primary' : 'default'}
-          onClick={e => setPanel({ el: e.currentTarget, kind: 'sort' })}
+          onClick={e => setPanel({ el: e.currentTarget, kind: 'sort', open: true })}
         >
           <Icon icon={filterIcon} width={24} />
         </IconButton>
       </Tooltip>
 
       <Popover
-        open={!!panel}
+        open={!!panel?.open}
         anchorEl={panel?.el}
-        onClose={() => setPanel(null)}
+        onClose={() => setPanel(p => p && { ...p, open: false })}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >

@@ -3,14 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { StateProvider, store } from './utils/store';
 import { getActiveTheme, getThemeSettings } from './utils/LocStoreUtil';
 import { createTheme, CssBaseline, responsiveFontSizes, ThemeProvider } from '@mui/material';
-// import '@fontsource/open-sans/300.css';
-// import '@fontsource/open-sans/400.css';
-// import '@fontsource/open-sans/500.css';
-// import '@fontsource/open-sans/600.css';
 import MiniPlayerView from './views/MiniPlayer/MiniPlayerView';
 import { getBaseTheme } from '../config/theme';
 import { IpcProvider } from './state/ipc';
 import './styles/mini_player.scss';
+import './styles/acrylicNoise';
 
 const root = createRoot(document.getElementById('app')!);
 
@@ -27,7 +24,7 @@ const App = () => {
         : isDarkThemePreferred
           ? 'dark'
           : 'light';
-  const darkModeTheme = createTheme(getBaseTheme(themePref, getActiveTheme()));
+  const darkModeTheme = createTheme(getBaseTheme(themePref, getActiveTheme(), themeSettings));
   const theme = responsiveFontSizes(darkModeTheme);
 
   useEffect(() => {

@@ -1,14 +1,29 @@
 /** Self-check: run with `node src/config/theme.check.ts`. */
 import assert from 'node:assert';
-import { getContrastRatio } from '@mui/material/styles';
-import {
+import { registerHooks } from 'node:module';
+
+// Node's ESM resolver refuses the directory import of '@mui/material/styles' that
+// webpack accepts, and theme.ts uses it; point Node at the CommonJS build.
+registerHooks({
+  resolve: (specifier, context, next) =>
+    next(
+      specifier === '@mui/material/styles' ? '@mui/material/node/styles/index.js' : specifier,
+      context
+    ),
+});
+const { getContrastRatio, decomposeColor } = await import('@mui/material/styles');
+const {
   AMETHYST,
+  BUILT_IN_THEMES,
+  HIGH_CONTRAST_DARK,
+  HIGH_CONTRAST_LIGHT,
   THEME_FIELDS,
   getBaseTheme,
+  isBuiltInTheme,
   parseTheme,
   surfacesFor,
   themeFromSeed,
-} from './theme.ts';
+} = await import('./theme.ts');
 
 /** The palette the app shipped before themes were editable, copied from git history. */
 const ORIGINAL = {
@@ -46,7 +61,7 @@ for (const [key, want] of Object.entries({
   control: 'rgb(1, 1, 2)', // was black behind the transport buttons
   well: 'rgb(1, 1, 2)', // was #000000 on the slider rails
   glass: 'rgba(1, 1, 2, 0.6)', // was rgba(0,0,0,0.6) on the play bar
-  glassBorder: 'rgba(1, 1, 2, 0.25)', // was rgba(0,0,0,0.25)
+  glassBorder: 'rgba(244, 244, 244, 0.16)', // light hairline since 58b01b0; was rgba(0,0,0,0.25)
   scrim: 'rgba(1, 1, 2, 0.5)', // was rgba(0,0,0,0.5) behind modals
   positive: '#2ECA45', // the iOS-style switch green
   folder: '#facc6b',
@@ -137,6 +152,92 @@ assert.equal('theme' in extra, true);
 if ('theme' in extra) {
   assert.deepEqual(Object.keys(extra.theme).sort(), ['dark', 'light', 'name']);
   assert.deepEqual(Object.keys(extra.theme.light).sort(), THEME_FIELDS.map(f => f.key).sort());
+}
+
+// Every window builds its theme through getBaseTheme, so the lock is tested once here.
+const amoled = {
+  ...AMETHYST,
+  name: 'Test Black',
+  only: 'dark' as const,
+  dark: { ...AMETHYST.dark, backgroundDefault: '#000000' },
+};
+assert.equal(getBaseTheme('light', amoled).palette.mode, 'dark', 'only overrides the mode');
+assert.equal(getBaseTheme('light', amoled).palette.background.default, '#000000');
+assert.equal(getBaseTheme('light', AMETHYST).palette.mode, 'light', 'two-mode themes follow it');
+
+const darkOnly = parseTheme({ name: 'Test Black', only: 'dark', dark: amoled.dark });
+assert.equal('theme' in darkOnly, true, 'a dark-only theme needs no light block');
+if ('theme' in darkOnly) {
+  assert.equal(darkOnly.theme.only, 'dark');
+  assert.deepEqual(darkOnly.theme.light, amoled.dark, 'the light slot mirrors dark');
+}
+// The declared mode's colours are still validated; any other mode value is refused.
+for (const bad of [
+  { name: 'x', only: 'light', dark: AMETHYST.dark },
+  { name: 'x', only: 'Dark', light: AMETHYST.light, dark: AMETHYST.dark },
+  { name: 'x', only: true, light: AMETHYST.light, dark: AMETHYST.dark },
+]) {
+  assert.equal('error' in parseTheme(bad), true, `should reject: ${JSON.stringify(bad)}`);
+}
+const notHc = parseTheme({ ...good, highContrast: 'yes' });
+assert.equal('theme' in notHc && 'highContrast' in notHc.theme, false, 'only true sets it');
+
+// Built-ins survive an export and re-import unchanged.
+for (const t of BUILT_IN_THEMES) {
+  const parsed = parseTheme(JSON.parse(JSON.stringify(t)));
+  assert.equal('theme' in parsed, true, `${t.name} must parse`);
+  if ('theme' in parsed) assert.deepEqual(parsed.theme, t, `${t.name} round trip`);
+  assert.equal(isBuiltInTheme(t.name), true);
+}
+assert.equal(isBuiltInTheme('Test Black'), false);
+
+/** The colour an rgba() shows over an opaque page, for contrast maths. */
+const over = (color: string, page: string): string => {
+  const { values: fg } = decomposeColor(color);
+  const { values: bg } = decomposeColor(page);
+  const a = fg[3] ?? 1;
+  return `rgb(${[0, 1, 2].map(i => Math.round(fg[i] * a + bg[i] * (1 - a))).join(', ')})`;
+};
+
+// WCAG AAA (7:1) for text and colours drawn as text; 3:1 for a control's edge lines.
+for (const t of [HIGH_CONTRAST_DARK, HIGH_CONTRAST_LIGHT]) {
+  const p = getBaseTheme(t.only === 'dark' ? 'light' : 'dark', t).palette;
+  assert.equal(p.mode, t.only, `${t.name} ignores the user's mode`);
+  for (const page of [p.background.default, p.background.paper, p.surfaces.elevated]) {
+    for (const [label, color] of Object.entries({
+      text: p.text.primary,
+      'secondary text': p.text.secondary,
+      primary: p.primary.main,
+      secondary: p.secondary.main,
+      error: p.error.main,
+    })) {
+      const ratio = getContrastRatio(over(color as string, page), page);
+      assert.ok(ratio >= 7, `${t.name} ${label} on ${page} is ${ratio.toFixed(2)}:1`);
+    }
+    for (const [label, color] of Object.entries({
+      divider: p.divider,
+      rail: p.surfaces.well,
+      'glass border': p.surfaces.glassBorder,
+    })) {
+      const ratio = getContrastRatio(over(color as string, page), page);
+      assert.ok(ratio >= 3, `${t.name} ${label} on ${page} is ${ratio.toFixed(2)}:1`);
+    }
+  }
+  assert.equal(p.surfaces.glass, p.background.paper, `${t.name} glass is opaque`);
+}
+
+// Light mode on MUI's defaults was 5.6:1 for secondary text and 4.5:1 for icons.
+{
+  const p = getBaseTheme('light', AMETHYST).palette;
+  for (const page of [p.background.default, p.background.paper]) {
+    for (const [label, color] of Object.entries({
+      'secondary text': p.text.secondary,
+      icons: p.action?.active,
+    })) {
+      const ratio = getContrastRatio(over(String(color), page), page);
+      assert.ok(ratio >= 7, `light ${label} on ${page} is ${ratio.toFixed(2)}:1`);
+    }
+  }
 }
 
 console.log('theme.check.ts: ok');

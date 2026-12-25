@@ -1,8 +1,6 @@
 import React, { useContext } from 'react';
-import type { Theme } from '@mui/material/styles';
 import {
   alpha,
-  Alert,
   Container,
   Button,
   Accordion,
@@ -13,33 +11,39 @@ import {
   AccordionDetails,
   List,
   ListSubheader,
+  Collapse,
   ListItem,
   ListItemIcon,
   ListItemText,
   Box,
   Stack,
-  Switch,
   Select,
   MenuItem,
-  styled,
   Chip,
   Tooltip,
+  Checkbox,
+  FormControlLabel,
   TextField,
   Divider,
   useTheme,
   Card,
+  ButtonBase,
+  type Theme,
 } from '@mui/material';
-import { Icon } from '@iconify/react';
+import { Icon, type IconifyIcon } from '@iconify/react';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import PageToolbar from '../components/PageToolbar';
+import XTSwitch from '../components/XTSwitch';
 import MusicSourcesSection from '../components/MusicSourcesSection';
 import SyncProgressPanel from '../components/SyncProgressPanel';
 import windowPlayIcon from '@iconify/icons-fluent/window-play-20-regular';
 import vinylIcon from '@iconify/icons-fluent/record-24-regular';
-import headphonesIcon from '@iconify/icons-fluent/headphones-20-regular';
 import speakerIcon from '@iconify/icons-fluent/speaker-2-24-regular';
 import syncIcon from '@iconify/icons-fluent/arrow-sync-24-regular';
 import zoomIcon from '@iconify/icons-fluent/zoom-in-24-regular';
+import windowIcon from '@iconify/icons-fluent/window-24-regular';
+import closeWindowIcon from '@iconify/icons-fluent/dismiss-square-24-regular';
+import leftMenuIcon from '@iconify/icons-fluent/panel-left-24-regular';
 import accessibilityIcon from '@iconify/icons-fluent/accessibility-24-regular';
 import FloatingScrollbar from '../components/FloatingScrollbar';
 import streamIcon from '@iconify/icons-fluent/live-24-regular';
@@ -54,70 +58,116 @@ import artistIcon from '@iconify/icons-fluent/mic-24-regular';
 import scrobbleIcon from '@iconify/icons-fluent/cloud-sync-24-regular';
 import duplicateIcon from '@iconify/icons-fluent/document-copy-24-regular';
 import warningIcon from '@iconify/icons-fluent/warning-24-regular';
+import archiveIcon from '@iconify/icons-fluent/archive-24-regular';
 import darkThemeIcon from '@iconify/icons-fluent/dark-theme-24-regular';
 import colorIcon from '@iconify/icons-fluent/color-24-regular';
 import addIcon from '@iconify/icons-fluent/add-24-regular';
+import sparkleIcon from '@iconify/icons-fluent/sparkle-24-regular';
+import shuffleIcon from '@iconify/icons-fluent/arrow-shuffle-24-regular';
+import moodIcon from '@iconify/icons-fluent/headphones-sound-wave-24-regular';
+import lyricsIcon from '@iconify/icons-fluent/text-quote-24-regular';
+import historyIcon from '@iconify/icons-fluent/history-24-regular';
+import lockIcon from '@iconify/icons-fluent/lock-closed-24-regular';
+import incognitoIcon from '@iconify/icons-fluent/incognito-24-regular';
+import crossfadeIcon from '@iconify/icons-fluent/arrow-swap-24-regular';
+import desktopIcon from '@iconify/icons-fluent/desktop-24-regular';
+import alertIcon from '@iconify/icons-fluent/alert-24-regular';
+import folderSyncIcon from '@iconify/icons-fluent/folder-sync-24-regular';
+import globeIcon from '@iconify/icons-fluent/globe-24-regular';
+import deleteIcon from '@iconify/icons-fluent/delete-24-regular';
 import peekUpSmile from '../../assets/mascot/rei-peek-up-smile.png';
 import GnomeCloseIcon from 'svg-react-loader?name=GnomeCloseIcon!../../assets/icons/gnome-close.svg';
 import GnomeMinimizeIcon from 'svg-react-loader?name=GnomeMinimizeIcon!../../assets/icons/gnome-minimize.svg';
 import GnomeResizeIcon from 'svg-react-loader?name=GnomeResizeIcon!../../assets/icons/gnome-resize.svg';
 import { useIpc } from '../state/ipc';
+import { setPrivateMode, usePrivateMode } from '../utils/privateMode';
 import { store } from '../utils/store';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import TransitionsPage from './settings/TransitionsPage';
+import LeftMenuPage from './settings/LeftMenuPage';
+import PlaybackPage from './settings/PlaybackPage';
+import { SettingsGroup, SettingsNavCard } from './settings/SettingsList';
+import { SETTINGS_PAGES, type SettingsPageId } from './settings/settingsTree';
+import {
+  DRILL,
+  DRILL_X,
+  featureGroupSx,
+  insetSurface,
+  QUIET_SWITCH,
+  subheaderSx,
+  subOptionsSx,
+} from './settings/settingsSx';
+import crumbChevronIcon from '@iconify/icons-fluent/chevron-right-16-filled';
 import {
   getOverlayEnabled,
   setOverlayEnabled,
   getStartInVinylMode,
   setStartInVinylMode,
+  getRememberWindow,
+  setRememberWindow,
+  getCloseToTray,
+  setCloseToTray,
+  onCloseToTrayChange,
   WINDOW_SCALE_EVENT,
   getArtistImageFetchingEnabled,
+  getLrclibLookup,
+  setLrclibLookup,
+  getMoodAnalysisEnabled,
+  setMoodAnalysisEnabled,
+  getMoodUseLyrics,
+  setMoodUseLyrics,
+  getMoodMultiThread,
+  setMoodMultiThread,
+  getSmartRecommendationsEnabled,
+  setSmartRecommendationsEnabled,
+  getSmartShuffleEnabled,
+  setSmartShuffleEnabled,
   getStreamHistoryDays,
   setStreamHistoryDays,
   setArtistImageFetchingEnabled,
   getWindowScale,
   setWindowScale,
   getTitleBarStyle,
-  getPauseOnAudioOutputChange,
-  setPauseOnAudioOutputChange,
-  getPerDeviceVolumeEnabled,
-  setPerDeviceVolumeEnabled,
-  getAudioOutputDeviceId,
-  setAudioOutputDeviceId,
-  getSurroundBeta,
-  setSurroundBeta,
-  isSurroundAvailable,
   getMultiArtistSeparators,
   setMultiArtistSeparators,
   getMultiArtistExceptions,
   setMultiArtistExceptions,
+  getWatchFolders,
+  setWatchFolders,
   getThemeMode,
   getAllThemes,
   saveCustomTheme,
   deleteCustomTheme,
   uniqueThemeName,
 } from '../utils/LocStoreUtil';
+import ChangelogDialog from '../components/ChangelogDialog';
+import LicensesDialog from '../components/LicensesDialog';
+import { MOOD_WORKERS, moodScan, useMoodScan } from '../utils/moodScan';
+import { forgetListeningHistory, refreshSmartShuffle } from '../utils/smartShuffle';
 import {
   STREAM_HISTORY_DAY_OPTIONS,
   WINDOW_SCALE_OPTIONS,
   TitleBarStyle,
   ThemeMode,
 } from '../../config/app_settings';
-import { AMETHYST, AppTheme, parseTheme } from '../../config/theme';
-import { AMBION_OUTPUT_LABEL, SURROUND_OUTPUT_ID } from '../../config/surround';
+import { AMETHYST, AppTheme, isBuiltInTheme, parseTheme } from '../../config/theme';
 import ThemeEditorDialog from '../components/ThemeEditorDialog';
 import FactoryResetDialog from '../components/FactoryResetDialog';
 import DuplicateTracksDialog from '../components/DuplicateTracksDialog';
-import SurroundSyncDialog from '../components/SurroundSyncDialog';
-import AmbionHelp from '../components/AmbionHelp';
+import OnlineTagsSettings from './settings/OnlineTagsSettings';
+import PlaybackHistorySettings from './settings/PlaybackHistorySettings';
+import ScrobblingSettings from './settings/ScrobblingSettings';
 import XeroLogoMark from '../components/XeroLogoMark';
+import { useBackupDialog } from '../utils/useBackupDialog';
+import { checkForUpdate, useUpdateStatus } from '../utils/useUpdateStatus';
 import { gnomeCircleBgFor, gnomeIconFilterFor } from '../components/Titlebar';
 import { useConfirm, ConfirmOptions } from '../utils/useConfirm';
-import { APP_DISPLAY_NAME, OS_MAC, SITE_URL } from '../../config/constants';
+import { APP_DISPLAY_NAME, OS_MAC, OS_WINDOWS, SITE_URL } from '../../config/constants';
 import type {
-  ScrobblerStatus,
-  ScrobbleProvider,
-  ProviderStatus,
-} from '../../main/modules/Scrobbler';
+  SignInProtectionResult,
+  SignInProtectionStatus,
+} from '../../main/modules/SignInProtection';
 import os from 'os';
 
 interface AppInfo {
@@ -133,65 +183,54 @@ interface AppInfo {
   dataDir: string;
 }
 
-/**
- * A sticky section header only has to hide the rows scrolling under it. Dark's raised
- * surface does that and reads as a band; light's is white, which on the near-white page
- * shows up as a mismatched strip instead, so light sits flush.
- */
-const subheaderSx = {
-  bgcolor: (theme: Theme) =>
-    theme.palette.mode === 'dark'
-      ? theme.palette.surfaces.elevated
-      : theme.palette.background.paper,
-};
+const MotionContainer = motion.create(Container);
 
-const IOSSwitch = styled<any>(props => (
-  <Switch focusVisibleClassName=".Mui-focusVisible" disableRipple {...props} />
-))(({ theme }) => ({
-  width: 50,
-  height: 30,
-  padding: 0,
-  '& .MuiSwitch-switchBase': {
-    padding: 0,
-    margin: 2,
-    transitionDuration: '300ms',
-    '&.Mui-checked': {
-      transform: 'translateX(20px)',
-      color: theme.palette.common.white,
-      '& + .MuiSwitch-track': {
-        backgroundColor: theme.palette.surfaces.positive,
-        opacity: 1,
-        border: 0,
-      },
-      '&.Mui-disabled + .MuiSwitch-track': {
-        opacity: 0.5,
-      },
-    },
-    '&.Mui-focusVisible .MuiSwitch-thumb': {
-      color: theme.palette.surfaces.positive,
-      border: `6px solid ${theme.palette.common.white}`,
-    },
-    '&.Mui-disabled .MuiSwitch-thumb': {
-      color: theme.palette.mode === 'light' ? theme.palette.grey[100] : theme.palette.grey[600],
-    },
-    '&.Mui-disabled + .MuiSwitch-track': {
-      opacity: theme.palette.mode === 'light' ? 0.7 : 0.3,
-    },
+// Pages a Settings card drills into, as in Windows Settings; the title becomes a breadcrumb.
+type SubpageId = SettingsPageId;
+
+/** Pages with a component of their own. The rest are sections of this file, in `sectionPages`. */
+const PAGE_COMPONENTS: Partial<
+  Record<SubpageId, React.ComponentType<{ open: (_id: SubpageId) => void }>>
+> = { playback: PlaybackPage, transitions: TransitionsPage, leftmenu: LeftMenuPage };
+const PAGE_ICONS: Record<SubpageId, IconifyIcon> = {
+  playback: speakerIcon,
+  transitions: crossfadeIcon,
+  appearance: colorIcon,
+  smart: sparkleIcon,
+  display: desktopIcon,
+  leftmenu: leftMenuIcon,
+  streams: streamIcon,
+  artists: artistIcon,
+  notifications: alertIcon,
+  scrobbling: scrobbleIcon,
+  online: globeIcon,
+  security: lockIcon,
+};
+const TOP_PAGES = (Object.keys(SETTINGS_PAGES) as SubpageId[]).filter(
+  id => !SETTINGS_PAGES[id].parent
+);
+const isSubpage = (id: string | null): id is SubpageId =>
+  !!id && Object.prototype.hasOwnProperty.call(SETTINGS_PAGES, id);
+const trailOf = (id: SubpageId | null): SubpageId[] =>
+  id ? [...trailOf(SETTINGS_PAGES[id].parent ?? null), id] : [];
+
+// The list and every sub-page share one width, so a drill-in lands where the list was.
+const PAGE_WIDTH = 'xl';
+
+const crumbSx = {
+  font: 'inherit',
+  color: 'text.secondary',
+  borderRadius: 1,
+  transition: 'color 150ms',
+  // 44px to tap without making the title row any taller, which would shift the page.
+  '&::before': { content: '""', position: 'absolute', inset: '-8px -4px' },
+  '&:hover': { color: 'text.primary' },
+  '&.Mui-focusVisible': {
+    outline: (theme: Theme) => `2px solid ${theme.palette.primary.main}`,
+    outlineOffset: 2,
   },
-  '& .MuiSwitch-thumb': {
-    boxSizing: 'border-box',
-    width: 26,
-    height: 26,
-  },
-  '& .MuiSwitch-track': {
-    borderRadius: 15,
-    backgroundColor: theme.palette.surfaces.trackOff,
-    opacity: 1,
-    transition: theme.transitions.create(['background-color'], {
-      duration: 500,
-    }),
-  },
-}));
+  '&.Mui-disabled': { color: 'text.primary' },
+} as const;
 
 interface TitlebarStyleOption {
   value: TitleBarStyle;
@@ -627,150 +666,36 @@ const ChipListEditor: React.FC<ChipListEditorProps> = ({
   );
 };
 
-const SCROBBLER_BLURBS: Record<ScrobbleProvider, string> = {
-  lastfm: 'Send plays to your Last.fm profile',
-  librefm: 'The free, open Last.fm alternative',
-  listenbrainz: 'Paste the user token from listenbrainz.org/settings',
-  gnufm: 'Any self-hosted GNU FM instance',
-  'listenbrainz-custom': 'Your own ListenBrainz server',
-};
-
-interface ScrobblerRowProps {
-  status: ProviderStatus;
-  busy: boolean;
-  awaitingApproval: boolean;
-  actionError: string | null;
-  onToggle: (enabled: boolean) => void;
-  onDisconnect: () => void;
-  onStartWebAuth: (baseUrl: string) => void;
-  onFinishWebAuth: () => void;
-  onConnectToken: (token: string, baseUrl: string) => void;
-}
-
-const ScrobblerRow: React.FC<ScrobblerRowProps> = ({
-  status,
-  busy,
-  awaitingApproval,
-  actionError,
-  onToggle,
-  onDisconnect,
-  onStartWebAuth,
-  onFinishWebAuth,
-  onConnectToken,
-}) => {
-  const [baseUrl, setBaseUrl] = React.useState(status.baseUrl ?? '');
-  const [token, setToken] = React.useState('');
-  const tokenAuth = status.protocol === 'listenbrainz';
-
-  const secondary = !status.configured
-    ? 'This build ships without Last.fm API credentials'
-    : status.connected
-      ? `Connected as ${status.username ?? 'your account'}${
-          status.pending ? ` - ${status.pending} waiting to send` : ''
-        }`
-      : awaitingApproval
-        ? `Approve ${APP_DISPLAY_NAME} in your browser, then finish here`
-        : SCROBBLER_BLURBS[status.provider];
-
-  const connectDisabled =
-    busy ||
-    !status.configured ||
-    (status.selfHosted && !baseUrl.trim()) ||
-    (tokenAuth && !token.trim());
-
-  return (
-    <ListItem sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-      <ListItemIcon>
-        <Icon icon={scrobbleIcon} width={'2rem'} />
-      </ListItemIcon>
-      <ListItemText primary={status.label} secondary={secondary} />
-      <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: 'auto', mr: 0.5 }}>
-        {status.connected ? (
-          <>
-            <IOSSwitch
-              checked={status.enabled}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => onToggle(e.target.checked)}
-            />
-            <Button size="small" variant="outlined" disabled={busy} onClick={onDisconnect}>
-              Disconnect
-            </Button>
-          </>
-        ) : (
-          <>
-            {status.selfHosted && (
-              <TextField
-                size="small"
-                placeholder="https://fm.example.org"
-                value={baseUrl}
-                onChange={e => setBaseUrl(e.target.value)}
-                sx={{ width: 220 }}
-              />
-            )}
-            {tokenAuth && (
-              <TextField
-                size="small"
-                type="password"
-                placeholder="User token"
-                value={token}
-                onChange={e => setToken(e.target.value)}
-                sx={{ width: 180 }}
-              />
-            )}
-            <Button
-              size="small"
-              variant={awaitingApproval ? 'contained' : 'outlined'}
-              disableElevation
-              disabled={connectDisabled}
-              startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
-              onClick={() => {
-                if (tokenAuth) {
-                  onConnectToken(token, baseUrl);
-                  setToken('');
-                } else if (awaitingApproval) {
-                  onFinishWebAuth();
-                } else {
-                  onStartWebAuth(baseUrl);
-                }
-              }}
-            >
-              {awaitingApproval ? "I've approved" : 'Connect'}
-            </Button>
-          </>
-        )}
-      </Stack>
-      {(actionError ?? status.lastError) && (
-        <Alert severity="error" variant="outlined" sx={{ width: '100%' }}>
-          {actionError ?? status.lastError}
-        </Alert>
-      )}
-    </ListItem>
-  );
-};
-
 const Settings: React.FC = () => {
   const [resetExpanded, setResetExpanded] = React.useState<boolean>(false);
   const [overlayEnabled, setOverlayEnabledState] = React.useState<boolean>(getOverlayEnabled);
   const [startInVinyl, setStartInVinyl] = React.useState<boolean>(getStartInVinylMode);
+  const [rememberWindow, setRememberWindowState] = React.useState<boolean>(getRememberWindow);
+  const [closeToTray, setCloseToTrayState] = React.useState<boolean>(getCloseToTray);
+  React.useEffect(() => onCloseToTrayChange(setCloseToTrayState), []);
+  const [watchFolders, setWatchFoldersState] = React.useState<boolean>(getWatchFolders);
+  const privateMode = usePrivateMode();
   const [artistImageFetchEnabled, setArtistImageFetchEnabledState] = React.useState<boolean>(
     getArtistImageFetchingEnabled()
   );
+  const [lrclibOn, setLrclibOn] = React.useState<boolean>(() => getLrclibLookup() === 'on');
+  const [moodEnabled, setMoodEnabledState] = React.useState<boolean>(getMoodAnalysisEnabled);
+  const [moodLyrics, setMoodLyricsState] = React.useState<boolean>(getMoodUseLyrics);
+  const [moodMultiThread, setMoodMultiThreadState] = React.useState<boolean>(getMoodMultiThread);
+  const mood = useMoodScan();
+  const showMultiThread =
+    moodEnabled && (mood.status === 'running' || mood.status === 'downloading') && MOOD_WORKERS > 1;
+  const [smartRec, setSmartRecState] = React.useState<boolean>(getSmartRecommendationsEnabled);
+  const [smartShuffle, setSmartShuffleState] = React.useState<boolean>(getSmartShuffleEnabled);
+  const [listeningHistory, setListeningHistory] = React.useState(0);
   const [missedArtists, setMissedArtists] = React.useState<number>(0);
   const [retryingArtists, setRetryingArtists] = React.useState<boolean>(false);
-  const [scrobbler, setScrobbler] = React.useState<ScrobblerStatus | null>(null);
-  const [scrobblerBusy, setScrobblerBusy] = React.useState<ScrobbleProvider | null>(null);
-  const [scrobblerError, setScrobblerError] = React.useState<{
-    provider: ScrobbleProvider;
-    message: string;
-  } | null>(null);
-  const [awaitingApproval, setAwaitingApproval] = React.useState<ScrobbleProvider | null>(null);
-  const [pauseOnOutputChange, setPauseOnOutputChangeState] = React.useState<boolean>(
-    getPauseOnAudioOutputChange()
+  const [lrclibCached, setLrclibCached] = React.useState<number>(0);
+  const [signInProtection, setSignInProtection] = React.useState<SignInProtectionStatus | null>(
+    null
   );
-  const [perDeviceVolume, setPerDeviceVolumeState] = React.useState<boolean>(
-    getPerDeviceVolumeEnabled()
-  );
-  const [outputDevices, setOutputDevices] = React.useState<MediaDeviceInfo[]>([]);
-  const [outputDeviceId, setOutputDeviceIdState] = React.useState<string>(getAudioOutputDeviceId);
+  const [signInProtectionBusy, setSignInProtectionBusy] = React.useState(false);
+  const [signInProtectionNote, setSignInProtectionNote] = React.useState<string | null>(null);
   const [windowScale, setWindowScaleState] = React.useState<number>(getWindowScale());
   const [streamHistoryDays, setStreamHistoryDaysState] =
     React.useState<number>(getStreamHistoryDays());
@@ -785,9 +710,8 @@ const Settings: React.FC = () => {
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [resetOpen, setResetOpen] = React.useState(false);
   const [duplicatesOpen, setDuplicatesOpen] = React.useState(false);
-  const [surroundOpen, setSurroundOpen] = React.useState(false);
-  const [surroundBeta, setSurroundBetaState] = React.useState(getSurroundBeta);
   const [appInfo, setAppInfo] = React.useState<AppInfo | null>(null);
+  const update = useUpdateStatus();
   const [themeMessage, setThemeMessage] = React.useState<{ text: string; error?: boolean } | null>(
     null
   );
@@ -795,12 +719,90 @@ const Settings: React.FC = () => {
   const confirm = useConfirm();
   const { state, dispatch } = useContext(store);
   const settingsScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const requestedPage = searchParams.get('page');
+  const subpage = isSubpage(requestedPage) ? requestedPage : null;
+  const trail = trailOf(subpage);
+  const drillX = useReducedMotion() ? 0 : DRILL_X;
+  // A page reached by going up comes in from the left.
+  const lastDepth = React.useRef(trail.length);
+  const enteredFromDeeper = trail.length < lastDepth.current;
+  React.useEffect(() => {
+    lastDepth.current = trail.length;
+  }, [trail.length]);
+  // Where the list was, so coming back from a sub-page lands on the card that opened it.
+  const rootScrollTop = React.useRef(0);
+  React.useLayoutEffect(() => {
+    const el = settingsScrollRef.current;
+    if (el) el.scrollTop = subpage ? 0 : rootScrollTop.current;
+  }, [subpage]);
+  // Each drill-in counts the ones before it, so going up pops back through them rather
+  // than pushing, and the title bar's back button doesn't lead back down.
+  const pushes = (location.state as { settingsPushes?: number } | null)?.settingsPushes ?? 0;
+  const openSubpage = (id: SubpageId) => {
+    if (!subpage) rootScrollTop.current = settingsScrollRef.current?.scrollTop ?? 0;
+    navigate({ search: `?page=${id}` }, { state: { settingsPushes: pushes + 1 } });
+  };
+  const goUpTo = (id: SubpageId | null) => {
+    const steps = trail.length - trailOf(id).length;
+    if (steps <= 0) return;
+    if (pushes >= steps) navigate(-steps);
+    else navigate({ search: id ? `?page=${id}` : '' }, { replace: true });
+  };
+  const SubpageView = subpage ? PAGE_COMPONENTS[subpage] : undefined;
   const { isScanningLibrary, scanMode } = state;
   const basicScanning = isScanningLibrary && scanMode === 'basic';
   const fullScanning = isScanningLibrary && scanMode === 'full';
+  const [changelogOpen, setChangelogOpen] = React.useState(false);
+  const [licensesOpen, setLicensesOpen] = React.useState(false);
+  const { openBackupDialog, backupBusy, backupDialog } = useBackupDialog();
   const applyingArtistRules = isScanningLibrary && scanMode === 'artists';
   const theme = useTheme();
   const currOs = os.type();
+
+  const signInProtectionHint =
+    signInProtection && !signInProtection.available && !signInProtection.enabled
+      ? 'Unavailable: no system keyring, such as GNOME Keyring or KWallet, was found on this computer.'
+      : currOs === OS_MAC
+        ? 'Server and scrobbling sign-ins are encrypted with a key kept in your macOS Keychain. macOS may ask for your login password to allow it, including after an update.'
+        : currOs === OS_WINDOWS
+          ? "Server and scrobbling sign-ins are encrypted with your Windows account, so another account or a copied disk can't read them."
+          : 'Server and scrobbling sign-ins are encrypted with a key kept in your system keyring.';
+
+  const handleSignInProtection = async (on: boolean): Promise<void> => {
+    if (on && currOs === OS_MAC) {
+      const ok = await confirm({
+        title: 'Encrypt saved sign-ins',
+        message: 'macOS may ask for your login password',
+        detail:
+          'The encryption key is kept in your Keychain. If macOS asks, enter your login password and choose Always Allow. It can ask again after an update.',
+        confirmLabel: 'Continue',
+      });
+      if (!ok) return;
+    }
+    setSignInProtectionBusy(true);
+    setSignInProtectionNote(null);
+    try {
+      const result = (await invokeEventToMainProcess('set-sign-in-protection', {
+        enabled: on,
+      })) as SignInProtectionResult;
+      setSignInProtection({ enabled: result.enabled, available: result.available });
+      const n = result.locked;
+      if (!result.success) {
+        setSignInProtectionNote(result.error ?? 'The setting could not be changed.');
+      } else if (n) {
+        setSignInProtectionNote(
+          `${n === 1 ? '1 sign-in' : `${n} sign-ins`} couldn't be decrypted, so ${n === 1 ? 'it stays' : 'they stay'} encrypted. Sign in again under Music Sources or Scrobbling to replace ${n === 1 ? 'it' : 'them'}.`
+        );
+      }
+    } catch (err) {
+      setSignInProtectionNote(String(err));
+    } finally {
+      setSignInProtectionBusy(false);
+    }
+  };
 
   React.useEffect(() => {
     dispatch({ type: 'SET_PLAYER_BAR_VISIBLE', payload: false });
@@ -810,84 +812,38 @@ const Settings: React.FC = () => {
   }, [dispatch]);
 
   React.useEffect(() => {
+    invokeEventToMainProcess('lrclib-cache-count')
+      .then((count: unknown) => setLrclibCached(Number(count) || 0))
+      .catch(() => undefined);
+  }, [invokeEventToMainProcess]);
+
+  React.useEffect(() => {
     invokeEventToMainProcess('get-missed-artist-count')
       .then((count: unknown) => setMissedArtists(Number(count) || 0))
       .catch(() => undefined);
-  }, []);
+  }, [invokeEventToMainProcess]);
+
+  React.useEffect(() => {
+    invokeEventToMainProcess('listening-history-count')
+      .then((count: unknown) => setListeningHistory(Number(count) || 0))
+      .catch(() => undefined);
+  }, [invokeEventToMainProcess]);
 
   React.useEffect(() => {
     invokeEventToMainProcess('get-app-info')
       .then((info: unknown) => setAppInfo(info as AppInfo))
       .catch(() => undefined);
-  }, []);
+  }, [invokeEventToMainProcess]);
 
   React.useEffect(() => {
-    // Submissions fail in the background with no event to listen for.
-    const refresh = () =>
-      invokeEventToMainProcess('scrobbler-status')
-        .then((s: unknown) => setScrobbler(s as ScrobblerStatus))
-        .catch(() => undefined);
-    refresh();
-    const id = setInterval(refresh, 5000);
-    return () => clearInterval(id);
-  }, []);
-
-  const runScrobblerAction = React.useCallback(
-    async (provider: ScrobbleProvider, action: () => Promise<unknown>) => {
-      setScrobblerBusy(provider);
-      setScrobblerError(null);
-      try {
-        const result = await action();
-        if (result) setScrobbler(result as ScrobblerStatus);
-      } catch (err) {
-        // ipcRenderer.invoke wraps the thrown message in its own boilerplate.
-        const msg = err instanceof Error ? err.message : String(err);
-        setScrobblerError({
-          provider,
-          message: msg.replace(/^Error invoking remote method '[^']*':\s*(Error:\s*)?/, ''),
-        });
-      } finally {
-        setScrobblerBusy(null);
-      }
-    },
-    []
-  );
-
-  React.useEffect(() => {
-    if (!navigator.mediaDevices?.enumerateDevices) return;
-    let cancelled = false;
-    const refresh = async (): Promise<void> => {
-      try {
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        if (!cancelled) setOutputDevices(devices.filter(d => d.kind === 'audiooutput'));
-      } catch (err) {
-        console.error('Error enumerating audio output devices:', err);
-      }
-    };
-    void refresh();
-    navigator.mediaDevices.addEventListener('devicechange', refresh);
-    return () => {
-      cancelled = true;
-      navigator.mediaDevices.removeEventListener('devicechange', refresh);
-    };
-  }, []);
+    invokeEventToMainProcess('get-sign-in-protection')
+      .then((p: unknown) => setSignInProtection(p as SignInProtectionStatus))
+      .catch(() => undefined);
+  }, [invokeEventToMainProcess]);
 
   const handleResetExpansion = (): void => {
     setResetExpanded(prevExpanded => !prevExpanded);
   };
-
-  const handleOutputDeviceChange = (deviceId: string): void => {
-    setOutputDeviceIdState(deviceId);
-    setAudioOutputDeviceId(deviceId);
-  };
-
-  const surroundReady = isSurroundAvailable();
-  // Fall back to default when the saved device is gone, so the Select value stays in range.
-  const outputDeviceValue =
-    (outputDeviceId === SURROUND_OUTPUT_ID && surroundReady) ||
-    outputDevices.some(d => d.deviceId === outputDeviceId)
-      ? outputDeviceId
-      : 'default';
 
   const handleThemeModeChange = (mode: ThemeMode): void => {
     setThemeModeState(mode);
@@ -895,7 +851,8 @@ const Settings: React.FC = () => {
     dispatch({ type: 'SET_THEME_MODE', payload: mode });
   };
 
-  const isBuiltInTheme = state.appTheme.name === AMETHYST.name;
+  const builtIn = isBuiltInTheme(state.appTheme.name);
+  const lockedMode = state.appTheme.only;
 
   const applyTheme = (theme: AppTheme, message: string): void => {
     setThemes(saveCustomTheme(theme));
@@ -1005,6 +962,853 @@ const Settings: React.FC = () => {
       });
   };
 
+  // Sections that open as sub-pages. They stay here, beside the state they share.
+  const sectionPages: Partial<Record<SubpageId, () => React.ReactNode>> = {
+    appearance: () => (
+      <List>
+        <ListItem
+          sx={{
+            flexDirection: { xs: 'column', sm: 'row' },
+            alignItems: { xs: 'stretch', sm: 'center' },
+            gap: { xs: 1, sm: 0 },
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, width: '100%' }}>
+            <ListItemIcon>
+              <Icon icon={darkThemeIcon} width={'2rem'} />
+            </ListItemIcon>
+            <ListItemText
+              id="select-theme-mode"
+              primary="Theme"
+              secondary={
+                lockedMode
+                  ? `${state.appTheme.name} only comes in ${lockedMode}`
+                  : 'Choose light, dark, or follow the system'
+              }
+            />
+          </Box>
+          <Select
+            size="small"
+            disabled={!!lockedMode}
+            value={lockedMode ? (lockedMode === 'dark' ? 2 : 1) : themeMode}
+            onChange={e => handleThemeModeChange(Number(e.target.value) as ThemeMode)}
+            sx={{ minWidth: 130, mr: { xs: 0, sm: 0.5 }, width: { xs: '100%', sm: 'auto' } }}
+          >
+            <MenuItem value={0}>System</MenuItem>
+            <MenuItem value={1}>Light</MenuItem>
+            <MenuItem value={2}>Dark</MenuItem>
+          </Select>
+        </ListItem>
+        <ListItem sx={{ flexDirection: 'column', alignItems: 'flex-start' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, width: '100%' }}>
+            <ListItemIcon sx={{ minWidth: 36 }}>
+              <Icon icon={colorIcon} width="1.5rem" />
+            </ListItemIcon>
+            <ListItemText
+              primary="Colour Theme"
+              secondary="Duplicate a theme to customise it, or import one you've been sent"
+              secondaryTypographyProps={{ fontSize: '0.75rem' }}
+            />
+          </Box>
+
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{ flexWrap: 'wrap', gap: 1, pl: 4.5, alignItems: 'center' }}
+          >
+            <Select
+              size="small"
+              value={state.appTheme.name}
+              onChange={e => {
+                const next = themes.find(t => t.name === e.target.value);
+                if (next) dispatch({ type: 'SET_APP_THEME', payload: next });
+              }}
+              sx={{ minWidth: 180 }}
+            >
+              {themes.map(t => (
+                <MenuItem key={t.name} value={t.name}>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <Box
+                      sx={{
+                        width: 16,
+                        height: 16,
+                        borderRadius: '50%',
+                        bgcolor: t[theme.palette.mode].primary,
+                        border: th => `1px solid ${th.palette.divider}`,
+                      }}
+                    />
+                    <span>{t.name}</span>
+                  </Stack>
+                </MenuItem>
+              ))}
+            </Select>
+
+            <Button size="small" onClick={handleDuplicateTheme}>
+              Duplicate
+            </Button>
+            <Tooltip title={builtIn ? 'Built-in themes cannot be edited — duplicate it' : ''}>
+              <span>
+                <Button size="small" disabled={builtIn} onClick={() => setEditorOpen(true)}>
+                  Customise
+                </Button>
+              </span>
+            </Tooltip>
+            <Button size="small" onClick={handleExportTheme}>
+              Export
+            </Button>
+            <Button size="small" onClick={handleImportTheme}>
+              Import
+            </Button>
+            <Tooltip title={builtIn ? 'Built-in themes cannot be deleted' : ''}>
+              <span>
+                <Button size="small" color="error" disabled={builtIn} onClick={handleDeleteTheme}>
+                  Delete
+                </Button>
+              </span>
+            </Tooltip>
+          </Stack>
+
+          {themeMessage && (
+            <Typography
+              variant="caption"
+              color={themeMessage.error ? 'error' : 'text.secondary'}
+              sx={{ pl: 4.5, mt: 1 }}
+            >
+              {themeMessage.text}
+            </Typography>
+          )}
+        </ListItem>
+        <ListItem sx={{ flexDirection: 'column', alignItems: 'flex-start' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, width: '100%' }}>
+            <ListItemIcon sx={{ minWidth: 36 }}>
+              <Icon icon={windowHeaderIcon} width="1.5rem" />
+            </ListItemIcon>
+            <ListItemText
+              primary="Title Bar Style"
+              secondary="Choose how the window controls are displayed"
+              secondaryTypographyProps={{ fontSize: '0.75rem' }}
+            />
+          </Box>
+
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+              gap: 1.5,
+              width: '100%',
+            }}
+          >
+            {TITLEBAR_STYLE_OPTIONS.map(option => {
+              const isDisabled = !!option.macOnly && currOs !== OS_MAC;
+              return (
+                <TitlebarStyleCard
+                  key={option.value}
+                  option={option}
+                  selected={titleBarStyle === option.value}
+                  disabled={isDisabled}
+                  onClick={() => {
+                    setTitleBarStyleState(option.value);
+                    dispatch({ type: 'SET_TITLEBAR_STYLE', payload: option.value });
+                  }}
+                />
+              );
+            })}
+          </Box>
+
+          {titleBarStyle !== 'default' && titleBarStyle !== state.titleBarStyle && (
+            <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
+              Applied - changes take effect immediately.
+            </Typography>
+          )}
+        </ListItem>
+      </List>
+    ),
+    smart: () => (
+      <List>
+        <Box component="li" sx={featureGroupSx}>
+          <List disablePadding>
+            <ListItem>
+              <ListItemIcon>
+                <Icon icon={moodIcon} width={'2rem'} />
+              </ListItemIcon>
+              <ListItemText
+                id="switch-list-label-mood"
+                primary="Mood Analysis"
+                secondary={
+                  !moodEnabled
+                    ? 'Deep analysis of the soundtrack to create a detailed local mood database. Require 4MB Download of ML models from essentia.upf.edu (non-commercial licence).'
+                    : mood.status === 'downloading'
+                      ? 'Downloading the models…'
+                      : mood.status === 'failed'
+                        ? `Stopped: ${mood.error}`
+                        : mood.status === 'running'
+                          ? `Analysed ${mood.done} of ${mood.total} tracks`
+                          : mood.total === 0
+                            ? 'No local tracks to analyse'
+                            : mood.errored
+                              ? `${mood.total - mood.errored} of ${mood.total} tracks analysed, ${mood.errored} skipped (unreadable, silent or over 30 minutes)`
+                              : `All ${mood.total} tracks analysed`
+                }
+              />
+              {/* Only worth choosing while a scan runs: afterwards new tracks come a few at a
+                      time. Shown from the model download on, so the first scan can start fast;
+                      ticking it mid-scan restarts the scan with more workers, losing nothing. */}
+              {showMultiThread && (
+                <Tooltip
+                  enterTouchDelay={0}
+                  title="Analyse several tracks at once. The scan finishes sooner but uses more processor and memory, so the computer can feel slow until it ends."
+                >
+                  <FormControlLabel
+                    label="Multi-threaded scan"
+                    sx={{ mr: 2, minHeight: 44 }}
+                    control={
+                      <Checkbox
+                        checked={moodMultiThread}
+                        onChange={e => {
+                          setMoodMultiThreadState(e.target.checked);
+                          setMoodMultiThread(e.target.checked);
+                          void moodScan.sync();
+                        }}
+                      />
+                    }
+                  />
+                </Tooltip>
+              )}
+              <XTSwitch
+                checked={moodEnabled}
+                className={moodEnabled && !showMultiThread ? QUIET_SWITCH : undefined}
+                onChange={e => {
+                  setMoodEnabledState(e.target.checked);
+                  setMoodAnalysisEnabled(e.target.checked);
+                  refreshSmartShuffle();
+                  void moodScan.sync();
+                }}
+                inputProps={{ 'aria-labelledby': 'switch-list-label-mood' }}
+                sx={{
+                  mr: 0.5,
+                }}
+              />
+            </ListItem>
+            <Collapse in={moodEnabled} unmountOnExit>
+              <List disablePadding sx={subOptionsSx}>
+                <ListItem>
+                  <ListItemIcon>
+                    <Icon icon={lyricsIcon} width={'1.5rem'} />
+                  </ListItemIcon>
+                  <ListItemText
+                    id="switch-list-label-mood-lyrics"
+                    primary="Include lyrics for analysis"
+                    secondary="Track's embedded lyrics or .lrc file can help improve the analysis quality. English only..."
+                  />
+                  <XTSwitch
+                    checked={moodLyrics}
+                    disabled={!moodEnabled}
+                    onChange={e => {
+                      setMoodLyricsState(e.target.checked);
+                      setMoodUseLyrics(e.target.checked);
+                      refreshSmartShuffle();
+                    }}
+                    inputProps={{ 'aria-labelledby': 'switch-list-label-mood-lyrics' }}
+                    sx={{
+                      mr: 0.5,
+                    }}
+                  />
+                </ListItem>
+              </List>
+            </Collapse>
+          </List>
+        </Box>
+        <Box component="li" sx={featureGroupSx}>
+          <List disablePadding>
+            <ListItem>
+              <ListItemIcon>
+                <Icon icon={sparkleIcon} width={'2rem'} />
+              </ListItemIcon>
+              <ListItemText
+                id="switch-list-label-smart-rec"
+                primary={
+                  <>
+                    Smart Recommendations
+                    <Chip
+                      component="span"
+                      label="Beta"
+                      size="small"
+                      color="primary"
+                      variant="outlined"
+                      sx={{ height: 20, ml: 1 }}
+                    />
+                  </>
+                }
+                secondary={
+                  moodEnabled
+                    ? 'Intelligent features powered by Local ML Models.'
+                    : 'Needs Mood Analysis turned on'
+                }
+              />
+              <XTSwitch
+                checked={smartRec && moodEnabled}
+                className={smartRec && moodEnabled ? QUIET_SWITCH : undefined}
+                disabled={!moodEnabled}
+                onChange={e => {
+                  setSmartRecState(e.target.checked);
+                  setSmartRecommendationsEnabled(e.target.checked);
+                  refreshSmartShuffle();
+                }}
+                inputProps={{ 'aria-labelledby': 'switch-list-label-smart-rec' }}
+                sx={{
+                  mr: 0.5,
+                }}
+              />
+            </ListItem>
+            <Collapse in={smartRec && moodEnabled} unmountOnExit>
+              <List disablePadding sx={subOptionsSx}>
+                <ListItem>
+                  <ListItemIcon>
+                    <Icon icon={shuffleIcon} width={'1.5rem'} />
+                  </ListItemIcon>
+                  <ListItemText
+                    id="switch-list-label-smart-shuffle"
+                    primary="Smart Shuffle"
+                    secondary="Smartly curate your queue based on your listening behaviour."
+                  />
+                  <XTSwitch
+                    checked={smartShuffle && smartRec && moodEnabled}
+                    disabled={!moodEnabled || !smartRec}
+                    onChange={e => {
+                      setSmartShuffleState(e.target.checked);
+                      setSmartShuffleEnabled(e.target.checked);
+                      refreshSmartShuffle();
+                    }}
+                    inputProps={{ 'aria-labelledby': 'switch-list-label-smart-shuffle' }}
+                    sx={{
+                      mr: 0.5,
+                    }}
+                  />
+                </ListItem>
+                <ListItem>
+                  <ListItemIcon>
+                    <Icon icon={historyIcon} width={'1.5rem'} />
+                  </ListItemIcon>
+                  <ListItemText
+                    primary="Listening history"
+                    secondary={
+                      listeningHistory > 0
+                        ? `${listeningHistory === 1 ? '1 listen or skip' : `${listeningHistory} listens and skips`} remembered on this computer for recommendation engine.`
+                        : 'Nothing yet. Tracks you listen to and skip are remembered on this computer for 6 months'
+                    }
+                  />
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    disabled={listeningHistory === 0}
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: 'Clear listening history',
+                        message: 'Clear the listening history used for recommendations?',
+                        detail: 'Recommendations start over from nothing. This cannot be undone.',
+                        confirmLabel: 'Clear',
+                        destructive: true,
+                      });
+                      if (!ok) return;
+                      invokeEventToMainProcess('clear-listening-history')
+                        .then(() => {
+                          forgetListeningHistory();
+                          setListeningHistory(0);
+                        })
+                        .catch(() => undefined);
+                    }}
+                  >
+                    Clear
+                  </Button>
+                </ListItem>
+              </List>
+            </Collapse>
+          </List>
+        </Box>
+      </List>
+    ),
+    display: () => (
+      <List>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={vinylIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="switch-list-label-start-in-vinyl"
+            primary="Start in Vinyl Mode"
+            secondary="Open on the turntable instead of the library"
+          />
+          <XTSwitch
+            checked={startInVinyl}
+            onChange={e => {
+              setStartInVinyl(e.target.checked);
+              setStartInVinylMode(e.target.checked);
+            }}
+            sx={{
+              mr: 0.5,
+            }}
+          />
+        </ListItem>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={windowIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="switch-list-label-remember-window"
+            primary="Open on the last screen"
+            secondary="Open on the screen the app was closed on, maximised if it was"
+          />
+          <XTSwitch
+            checked={rememberWindow}
+            onChange={e => {
+              setRememberWindowState(e.target.checked);
+              setRememberWindow(e.target.checked);
+            }}
+            inputProps={{ 'aria-labelledby': 'switch-list-label-remember-window' }}
+            sx={{ mr: 0.5 }}
+          />
+        </ListItem>
+        {/* macOS keeps the app running in the Dock when its window closes. */}
+        {currOs !== OS_MAC && (
+          <ListItem>
+            <ListItemIcon>
+              <Icon icon={closeWindowIcon} width={'2rem'} />
+            </ListItemIcon>
+            <ListItemText
+              id="switch-list-label-close-to-tray"
+              primary="Close to tray"
+              secondary="The close button hides the window to the tray and the music keeps playing"
+            />
+            <XTSwitch
+              checked={closeToTray}
+              onChange={e => {
+                setCloseToTrayState(e.target.checked);
+                setCloseToTray(e.target.checked);
+              }}
+              inputProps={{ 'aria-labelledby': 'switch-list-label-close-to-tray' }}
+              sx={{ mr: 0.5 }}
+            />
+          </ListItem>
+        )}
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={zoomIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="select-window-scale"
+            primary="Window Scaling"
+            secondary="Zoom factor applied to the entire app window"
+          />
+          <Select
+            size="small"
+            value={
+              WINDOW_SCALE_OPTIONS.includes(windowScale)
+                ? windowScale
+                : (WINDOW_SCALE_OPTIONS.find(o => Math.abs(o - windowScale) < 0.001) ?? 1)
+            }
+            onChange={e => {
+              const next = Number(e.target.value);
+              const applied = setWindowScale(next);
+              setWindowScaleState(applied);
+            }}
+            sx={{ minWidth: 110, mr: 0.5 }}
+          >
+            {WINDOW_SCALE_OPTIONS.map(opt => (
+              <MenuItem key={opt} value={opt}>
+                {Math.round(opt * 100)}%
+              </MenuItem>
+            ))}
+          </Select>
+        </ListItem>
+        <SettingsNavCard
+          icon={leftMenuIcon}
+          title={SETTINGS_PAGES.leftmenu.title}
+          description={SETTINGS_PAGES.leftmenu.summary}
+          onClick={() => openSubpage('leftmenu')}
+        />
+        <ListSubheader color="inherit" sx={subheaderSx}>
+          Accessibility
+        </ListSubheader>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={accessibilityIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="switch-list-label-always-show-scrollbar"
+            primary="Always show scrollbars"
+            secondary="Keep the scrollbar on screen and expanded instead of letting it fade out when you stop scrolling"
+          />
+          <XTSwitch
+            checked={state.alwaysShowScrollbar}
+            onChange={e =>
+              dispatch({ type: 'SET_ALWAYS_SHOW_SCROLLBAR', payload: e.target.checked })
+            }
+            sx={{
+              mr: 0.5,
+            }}
+          />
+        </ListItem>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={accessibilityIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="switch-list-label-disable-animations"
+            primary="Turn off animations"
+            secondary="Menus, dialogs and pages open without fading or sliding"
+          />
+          <XTSwitch
+            checked={state.disableAnimations}
+            onChange={e => dispatch({ type: 'SET_DISABLE_ANIMATIONS', payload: e.target.checked })}
+            inputProps={{ 'aria-labelledby': 'switch-list-label-disable-animations' }}
+            sx={{ mr: 0.5 }}
+          />
+        </ListItem>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={accessibilityIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="switch-list-label-ripple-effect"
+            primary="Ripple effect"
+            secondary="A Material Ui v2 compliant effect, might be expensive for low spec devices"
+          />
+          <XTSwitch
+            checked={state.rippleEffect}
+            onChange={e => dispatch({ type: 'SET_RIPPLE_EFFECT', payload: e.target.checked })}
+            inputProps={{ 'aria-labelledby': 'switch-list-label-ripple-effect' }}
+            sx={{ mr: 0.5 }}
+          />
+        </ListItem>
+      </List>
+    ),
+    streams: () => (
+      <List>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={streamIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="select-stream-history"
+            primary="Keep recently played for"
+            secondary="Bookmarked songs will be kept forever, rest will vanish."
+          />
+          <Select
+            size="small"
+            value={streamHistoryDays}
+            onChange={e => {
+              const next = Number(e.target.value);
+              setStreamHistoryDaysState(next);
+              setStreamHistoryDays(next);
+            }}
+            sx={{ minWidth: 110, mr: 0.5 }}
+          >
+            {STREAM_HISTORY_DAY_OPTIONS.map(opt => (
+              <MenuItem key={opt} value={opt}>
+                {opt} day{opt === 1 ? '' : 's'}
+              </MenuItem>
+            ))}
+          </Select>
+        </ListItem>
+      </List>
+    ),
+    artists: () => (
+      <List>
+        <ListItem sx={{ flexDirection: 'column', alignItems: 'flex-start' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, width: '100%' }}>
+            <ListItemIcon sx={{ minWidth: 36 }}>
+              <Icon icon={artistIcon} width="1.5rem" />
+            </ListItemIcon>
+            <ListItemText
+              primary="Artist Name Handling"
+              secondary="Control how multi-artist tags are split into separate artists. Edit the rules, then apply them to your library."
+              secondaryTypographyProps={{ fontSize: '0.75rem' }}
+            />
+          </Box>
+
+          <Box sx={{ pl: { xs: 0, sm: 6 }, width: '100%' }}>
+            <Typography variant="subtitle2" sx={{ mb: 0.25 }}>
+              Separators
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+              Characters used to split a tag into multiple artists (e.g. &quot;,&quot; and
+              &quot;&amp;&quot;).
+            </Typography>
+            <ChipListEditor
+              values={artistSeparators}
+              onChange={handleSeparatorsChange}
+              placeholder="Add a separator"
+              ariaLabel="Add multi-artist separator"
+              removeConfirm={value => ({
+                title: 'Remove separator?',
+                message: `Remove "${value}" from the multi-artist separators?`,
+                detail:
+                  'Artist tags will no longer be split on this character once you apply the rules.',
+                confirmLabel: 'Remove',
+                destructive: true,
+              })}
+            />
+
+            <Divider sx={{ my: 2 }} />
+
+            <Typography variant="subtitle2" sx={{ mb: 0.25 }}>
+              Exceptions
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+              Names kept intact even when they contain a separator (e.g. &quot;AC/DC&quot;).
+            </Typography>
+            <ChipListEditor
+              values={artistExceptions}
+              onChange={handleExceptionsChange}
+              placeholder="Add an exception"
+              ariaLabel="Add multi-artist exception"
+              removeConfirm={value => ({
+                title: 'Remove exception?',
+                message: `Remove "${value}" from the artist name exceptions?`,
+                detail: 'Tags matching this name will be split again once you apply the rules.',
+                confirmLabel: 'Remove',
+                destructive: true,
+              })}
+            />
+
+            <Divider sx={{ my: 2 }} />
+
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1}
+              alignItems={{ xs: 'stretch', sm: 'center' }}
+            >
+              <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
+                {applyingArtistRules
+                  ? 'Re-splitting your library under the new rules…'
+                  : artistRulesDirty
+                    ? 'Your library still uses the previous rules.'
+                    : 'Re-splits every track from its stored tags — no files are re-read, no album art is rebuilt.'}
+              </Typography>
+              <Button
+                startIcon={
+                  applyingArtistRules ? (
+                    <CircularProgress size={16} color="inherit" />
+                  ) : (
+                    <Icon icon={syncIcon} height={'1.25rem'} />
+                  )
+                }
+                variant={artistRulesDirty ? 'contained' : 'outlined'}
+                size="small"
+                disableElevation
+                disabled={isScanningLibrary}
+                onClick={handleApplyArtistRules}
+                sx={{ flexShrink: 0 }}
+              >
+                {applyingArtistRules ? 'Applying…' : 'Apply to Library'}
+              </Button>
+            </Stack>
+          </Box>
+        </ListItem>
+      </List>
+    ),
+    notifications: () => (
+      <List>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={windowPlayIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            id="switch-list-label-wifi"
+            primary="Now Playing Overlay"
+            secondary="Shows above other apps"
+          />
+          <XTSwitch
+            checked={overlayEnabled}
+            onChange={e => {
+              setOverlayEnabledState(e.target.checked);
+              setOverlayEnabled(e.target.checked);
+            }}
+            sx={{
+              mr: 0.5,
+            }}
+          />
+        </ListItem>
+      </List>
+    ),
+    scrobbling: () => <ScrobblingSettings />,
+    online: () => (
+      <List>
+        <Box component="li" sx={featureGroupSx}>
+          <List disablePadding>
+            <ListItem>
+              <ListItemIcon>
+                <Icon icon={lyricsIcon} width={'2rem'} />
+              </ListItemIcon>
+              <ListItemText
+                id="switch-list-label-lrclib"
+                primary="Online lyrics"
+                secondary={
+                  privateMode
+                    ? 'Paused while Private mode is on'
+                    : 'Find missing lyrics via LRCLIB. Shares song title, artist, album and length.'
+                }
+              />
+              <XTSwitch
+                checked={lrclibOn && !privateMode}
+                disabled={privateMode}
+                onChange={e => {
+                  setLrclibOn(e.target.checked);
+                  setLrclibLookup(e.target.checked ? 'on' : 'off');
+                }}
+                inputProps={{ 'aria-labelledby': 'switch-list-label-lrclib' }}
+                sx={{ mr: 0.5 }}
+              />
+            </ListItem>
+            {/* Shown with the switch off too, so lyrics kept earlier can still be cleared. */}
+            <List disablePadding sx={subOptionsSx}>
+              <ListItem>
+                <ListItemIcon>
+                  <Icon icon={deleteIcon} width={'1.5rem'} />
+                </ListItemIcon>
+                <ListItemText
+                  primary="Clear saved lyrics"
+                  secondary={
+                    lrclibCached > 0
+                      ? `Lyrics for ${lrclibCached} song${lrclibCached === 1 ? '' : 's'} saved from LRCLIB`
+                      : 'No lyrics saved from LRCLIB'
+                  }
+                />
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={lrclibCached === 0}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Clear saved lyrics',
+                      message: `Clear lyrics saved from LRCLIB for ${lrclibCached} song${lrclibCached === 1 ? '' : 's'}?`,
+                      detail:
+                        'They are looked up again the next time you open lyrics for each song.',
+                      confirmLabel: 'Clear',
+                      destructive: true,
+                    });
+                    if (!ok) return;
+                    invokeEventToMainProcess('lrclib-cache-clear')
+                      .then(() => setLrclibCached(0))
+                      .catch(() => undefined);
+                  }}
+                  sx={{ mr: 0.5, flexShrink: 0 }}
+                >
+                  Clear
+                </Button>
+              </ListItem>
+            </List>
+          </List>
+        </Box>
+        <OnlineTagsSettings />
+        <Box component="li" sx={featureGroupSx}>
+          <List disablePadding>
+            <ListItem>
+              <ListItemIcon>
+                <Icon icon={artistIcon} width={'2rem'} />
+              </ListItemIcon>
+              <ListItemText
+                id="switch-list-label-artist-images"
+                primary="Fetch artist images"
+                secondary="Automatically load artist profile images in lists"
+              />
+              <XTSwitch
+                checked={artistImageFetchEnabled}
+                onChange={e => {
+                  setArtistImageFetchEnabledState(e.target.checked);
+                  setArtistImageFetchingEnabled(e.target.checked);
+                }}
+                inputProps={{ 'aria-labelledby': 'switch-list-label-artist-images' }}
+                sx={{ mr: 0.5 }}
+              />
+            </ListItem>
+            <Collapse in={artistImageFetchEnabled} unmountOnExit>
+              <List disablePadding sx={subOptionsSx}>
+                <ListItem>
+                  <ListItemIcon>
+                    <Icon icon={syncIcon} width={'1.5rem'} />
+                  </ListItemIcon>
+                  <ListItemText
+                    primary="Retry artists with no match"
+                    secondary={
+                      missedArtists > 0
+                        ? `${missedArtists} artist${missedArtists === 1 ? '' : 's'} came back empty and won't be looked up again on their own`
+                        : 'No artists are waiting on a retry'
+                    }
+                  />
+                  <Button
+                    startIcon={
+                      retryingArtists ? (
+                        <CircularProgress size={16} color="inherit" />
+                      ) : (
+                        <Icon icon={syncIcon} height={'1.25rem'} />
+                      )
+                    }
+                    variant="outlined"
+                    size="small"
+                    disabled={retryingArtists || missedArtists === 0}
+                    onClick={() => {
+                      setRetryingArtists(true);
+                      invokeEventToMainProcess('retry-missed-artists')
+                        .then(() => setMissedArtists(0))
+                        .catch(() => undefined)
+                        .finally(() => setRetryingArtists(false));
+                    }}
+                    sx={{ mr: 0.5, flexShrink: 0 }}
+                  >
+                    Retry
+                  </Button>
+                </ListItem>
+              </List>
+            </Collapse>
+          </List>
+        </Box>
+      </List>
+    ),
+    security: () => (
+      <List>
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={incognitoIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText
+            primary="Private mode"
+            secondary="Pauses scrobbling, Discord Presence, Playback History, play counts and online lyrics until you turn it off or close the app"
+          />
+          <XTSwitch
+            checked={privateMode}
+            onChange={e => setPrivateMode(e.target.checked)}
+            sx={{ mr: 0.5 }}
+          />
+        </ListItem>
+        <PlaybackHistorySettings onOpen={() => void navigate('/main_window/history')} />
+        <ListItem>
+          <ListItemIcon>
+            <Icon icon={lockIcon} width={'2rem'} />
+          </ListItemIcon>
+          <ListItemText primary="Encrypt saved sign-ins" secondary={signInProtectionHint} />
+          <XTSwitch
+            checked={!!signInProtection?.enabled}
+            disabled={
+              !signInProtection ||
+              signInProtectionBusy ||
+              (!signInProtection.available && !signInProtection.enabled)
+            }
+            onChange={e => void handleSignInProtection(e.target.checked)}
+            sx={{ mr: 0.5 }}
+          />
+        </ListItem>
+        {signInProtectionNote && (
+          <ListItem>
+            <Typography variant="caption" color="warning.main">
+              {signInProtectionNote}
+            </Typography>
+          </ListItem>
+        )}
+      </List>
+    ),
+  };
+
   return (
     <motion.div
       initial={{ y: 20, opacity: 0 }}
@@ -1013,13 +1817,65 @@ const Settings: React.FC = () => {
       transition={{ duration: 0.3 }}
       style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
     >
-      <PageToolbar title="Settings" />
+      <PageToolbar
+        title={
+          // "Settings" is always the first crumb, so it never moves as pages open. The row is
+          // as tall as an IconButton, so a page that puts one in the toolbar doesn't grow the bar.
+          <Box
+            component="span"
+            sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', minHeight: 40 }}
+          >
+            {[null, ...trail].map((id, i, crumbs) => {
+              const current = i === crumbs.length - 1;
+              return (
+                <motion.span
+                  key={id ?? 'settings'}
+                  initial={id ? { x: drillX, opacity: 0 } : false}
+                  animate={{ x: 0, opacity: 1 }}
+                  transition={DRILL}
+                  style={{ display: 'inline-flex', alignItems: 'center' }}
+                >
+                  {/* The 16px glyph, drawn heavier for small sizes, holds up beside the title. */}
+                  {id && (
+                    <Box
+                      component="span"
+                      sx={{ display: 'inline-flex', color: 'text.secondary', mx: '0.5em' }}
+                    >
+                      <Icon icon={crumbChevronIcon} width="0.65em" />
+                    </Box>
+                  )}
+                  <ButtonBase
+                    disableRipple
+                    disabled={current}
+                    aria-current={current ? 'page' : undefined}
+                    onClick={() => goUpTo(id)}
+                    sx={crumbSx}
+                  >
+                    {id ? SETTINGS_PAGES[id].title : 'Settings'}
+                  </ButtonBase>
+                </motion.span>
+              );
+            })}
+          </Box>
+        }
+      />
       <FloatingScrollbar targetRef={settingsScrollRef} />
       <Box
         ref={settingsScrollRef}
         sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}
       >
-        <Container maxWidth="xl">
+        {/* Stays mounted under a sub-page, so its sections keep their state. */}
+        <MotionContainer
+          maxWidth={PAGE_WIDTH}
+          initial={false}
+          animate={subpage ? 'hidden' : 'shown'}
+          variants={{
+            shown: { x: 0, opacity: 1, transition: DRILL },
+            hidden: { x: -drillX, opacity: 0, transition: { duration: 0 } },
+          }}
+          // Hidden in the commit that mounts the sub-page, so it can't linger a frame.
+          sx={{ display: subpage ? 'none' : undefined }}
+        >
           <List
             subheader={
               <ListSubheader color="inherit" sx={subheaderSx}>
@@ -1090,11 +1946,28 @@ const Settings: React.FC = () => {
             <MusicSourcesSection />
             <ListItem>
               <ListItemIcon>
+                <Icon icon={folderSyncIcon} width={'2rem'} />
+              </ListItemIcon>
+              <ListItemText
+                primary="Watch music folders"
+                secondary="keeps and eye on the source for any changes. but its bit taxing on the compute."
+              />
+              <XTSwitch
+                checked={watchFolders}
+                onChange={e => {
+                  setWatchFoldersState(e.target.checked);
+                  setWatchFolders(e.target.checked);
+                }}
+                sx={{ mr: 0.5 }}
+              />
+            </ListItem>
+            <ListItem>
+              <ListItemIcon>
                 <Icon icon={duplicateIcon} width={'2rem'} />
               </ListItemIcon>
               <ListItemText
                 primary="Duplicate tracks"
-                secondary="Find identical files added more than once and drop the extra copies"
+                secondary="Find duplicate tracks and drop the extra copies"
               />
               <Button
                 variant="outlined"
@@ -1108,675 +1981,18 @@ const Settings: React.FC = () => {
             </ListItem>
           </List>
 
-          <List
-            subheader={
-              <ListSubheader color="inherit" sx={subheaderSx}>
-                Playback
-              </ListSubheader>
-            }
-          >
-            <ListItem
-              sx={{
-                flexDirection: { xs: 'column', sm: 'row' },
-                alignItems: { xs: 'stretch', sm: 'center' },
-                gap: { xs: 1, sm: 0 },
-              }}
-            >
-              <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, width: '100%' }}>
-                <ListItemIcon>
-                  <Icon icon={speakerIcon} width={'2rem'} />
-                </ListItemIcon>
-                <ListItemText
-                  id="select-audio-output-device"
-                  primary="Output Device"
-                  secondary="Where playback audio is sent"
-                />
-              </Box>
-              <Select
-                size="small"
-                value={outputDeviceValue}
-                onChange={e => handleOutputDeviceChange(String(e.target.value))}
-                sx={{
-                  minWidth: 200,
-                  maxWidth: { xs: 'none', sm: 300, lg: 'none' },
-                  mr: { xs: 0, sm: 0.5 },
-                  width: { xs: '100%', sm: 'auto' },
-                }}
-              >
-                {surroundReady && (
-                  <MenuItem value={SURROUND_OUTPUT_ID}>{AMBION_OUTPUT_LABEL}</MenuItem>
-                )}
-                {outputDevices.length === 0 ? (
-                  <MenuItem value="default">System Default</MenuItem>
-                ) : (
-                  outputDevices.map(device => (
-                    <MenuItem key={device.deviceId} value={device.deviceId}>
-                      {device.label ||
-                        (device.deviceId === 'default'
-                          ? 'System Default'
-                          : `Output (${device.deviceId.slice(0, 8)})`)}
-                    </MenuItem>
-                  ))
-                )}
-              </Select>
-            </ListItem>
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={speakerIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                primary={
-                  <>
-                    Ambion
-                    <Chip
-                      component="span"
-                      label="Beta"
-                      size="small"
-                      color="primary"
-                      variant="outlined"
-                      sx={{ height: 20, ml: 1 }}
-                    />
-                    <AmbionHelp />
-                  </>
-                }
-                secondary="Surround from speakers you already own: add a second device behind you and sync its delay"
-              />
-              {surroundBeta && (
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={() => setSurroundOpen(true)}
-                  sx={{ mr: 1 }}
-                >
-                  Set up
-                </Button>
-              )}
-              <IOSSwitch
-                checked={surroundBeta}
-                onChange={e => {
-                  setSurroundBetaState(e.target.checked);
-                  setSurroundBeta(e.target.checked);
-                  setOutputDeviceIdState(getAudioOutputDeviceId());
-                }}
-                sx={{
-                  mr: 0.5,
-                }}
-              />
-            </ListItem>
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={headphonesIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                id="switch-list-label-pause-on-output-change"
-                primary="Pause on audio output change"
-                secondary="Automatically pause when headphones are unplugged or a Bluetooth device disconnects"
-              />
-              <IOSSwitch
-                checked={pauseOnOutputChange}
-                onChange={e => {
-                  setPauseOnOutputChangeState(e.target.checked);
-                  setPauseOnAudioOutputChange(e.target.checked);
-                }}
-                sx={{
-                  mr: 0.5,
-                }}
-              />
-            </ListItem>
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={speakerIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                id="switch-list-label-per-device-volume"
-                primary="Remember volume per device"
-                secondary="Keep a separate volume for each output device so switching to headphones doesn't blast the last level. Turn off to share one volume across all devices."
-              />
-              <IOSSwitch
-                checked={perDeviceVolume}
-                onChange={e => {
-                  setPerDeviceVolumeState(e.target.checked);
-                  setPerDeviceVolumeEnabled(e.target.checked);
-                }}
-                sx={{
-                  mr: 0.5,
-                }}
-              />
-            </ListItem>
-          </List>
-
-          {/* ── Appearance ── */}
-          <List
-            subheader={
-              <ListSubheader color="inherit" sx={subheaderSx}>
-                Appearance
-              </ListSubheader>
-            }
-          >
-            <ListItem
-              sx={{
-                flexDirection: { xs: 'column', sm: 'row' },
-                alignItems: { xs: 'stretch', sm: 'center' },
-                gap: { xs: 1, sm: 0 },
-              }}
-            >
-              <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, width: '100%' }}>
-                <ListItemIcon>
-                  <Icon icon={darkThemeIcon} width={'2rem'} />
-                </ListItemIcon>
-                <ListItemText
-                  id="select-theme-mode"
-                  primary="Theme"
-                  secondary="Choose light, dark, or follow the system"
-                />
-              </Box>
-              <Select
-                size="small"
-                value={themeMode}
-                onChange={e => handleThemeModeChange(Number(e.target.value) as ThemeMode)}
-                sx={{ minWidth: 130, mr: { xs: 0, sm: 0.5 }, width: { xs: '100%', sm: 'auto' } }}
-              >
-                <MenuItem value={0}>System</MenuItem>
-                <MenuItem value={1}>Light</MenuItem>
-                <MenuItem value={2}>Dark</MenuItem>
-              </Select>
-            </ListItem>
-            <ListItem sx={{ flexDirection: 'column', alignItems: 'flex-start' }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, width: '100%' }}>
-                <ListItemIcon sx={{ minWidth: 36 }}>
-                  <Icon icon={colorIcon} width="1.5rem" />
-                </ListItemIcon>
-                <ListItemText
-                  primary="Colour Theme"
-                  secondary="Duplicate a theme to customise it, or import one you've been sent"
-                  secondaryTypographyProps={{ fontSize: '0.75rem' }}
-                />
-              </Box>
-
-              <Stack
-                direction="row"
-                spacing={1}
-                sx={{ flexWrap: 'wrap', gap: 1, pl: 4.5, alignItems: 'center' }}
-              >
-                <Select
-                  size="small"
-                  value={state.appTheme.name}
-                  onChange={e => {
-                    const next = themes.find(t => t.name === e.target.value);
-                    if (next) dispatch({ type: 'SET_APP_THEME', payload: next });
-                  }}
-                  sx={{ minWidth: 180 }}
-                >
-                  {themes.map(t => (
-                    <MenuItem key={t.name} value={t.name}>
-                      <Stack direction="row" spacing={1} alignItems="center">
-                        <Box
-                          sx={{
-                            width: 16,
-                            height: 16,
-                            borderRadius: '50%',
-                            bgcolor: t[theme.palette.mode].primary,
-                            border: th => `1px solid ${th.palette.divider}`,
-                          }}
-                        />
-                        <span>{t.name}</span>
-                      </Stack>
-                    </MenuItem>
-                  ))}
-                </Select>
-
-                <Button size="small" onClick={handleDuplicateTheme}>
-                  Duplicate
-                </Button>
-                <Tooltip
-                  title={isBuiltInTheme ? 'The built-in theme cannot be edited — duplicate it' : ''}
-                >
-                  <span>
-                    <Button
-                      size="small"
-                      disabled={isBuiltInTheme}
-                      onClick={() => setEditorOpen(true)}
-                    >
-                      Customise
-                    </Button>
-                  </span>
-                </Tooltip>
-                <Button size="small" onClick={handleExportTheme}>
-                  Export
-                </Button>
-                <Button size="small" onClick={handleImportTheme}>
-                  Import
-                </Button>
-                <Tooltip title={isBuiltInTheme ? 'The built-in theme cannot be deleted' : ''}>
-                  <span>
-                    <Button
-                      size="small"
-                      color="error"
-                      disabled={isBuiltInTheme}
-                      onClick={handleDeleteTheme}
-                    >
-                      Delete
-                    </Button>
-                  </span>
-                </Tooltip>
-              </Stack>
-
-              {themeMessage && (
-                <Typography
-                  variant="caption"
-                  color={themeMessage.error ? 'error' : 'text.secondary'}
-                  sx={{ pl: 4.5, mt: 1 }}
-                >
-                  {themeMessage.text}
-                </Typography>
-              )}
-            </ListItem>
-            <ListItem sx={{ flexDirection: 'column', alignItems: 'flex-start' }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, width: '100%' }}>
-                <ListItemIcon sx={{ minWidth: 36 }}>
-                  <Icon icon={windowHeaderIcon} width="1.5rem" />
-                </ListItemIcon>
-                <ListItemText
-                  primary="Title Bar Style"
-                  secondary="Choose how the window controls are displayed"
-                  secondaryTypographyProps={{ fontSize: '0.75rem' }}
-                />
-              </Box>
-
-              <Box
-                sx={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
-                  gap: 1.5,
-                  width: '100%',
-                }}
-              >
-                {TITLEBAR_STYLE_OPTIONS.map(option => {
-                  const isDisabled = !!option.macOnly && currOs !== OS_MAC;
-                  return (
-                    <TitlebarStyleCard
-                      key={option.value}
-                      option={option}
-                      selected={titleBarStyle === option.value}
-                      disabled={isDisabled}
-                      onClick={() => {
-                        setTitleBarStyleState(option.value);
-                        dispatch({ type: 'SET_TITLEBAR_STYLE', payload: option.value });
-                      }}
-                    />
-                  );
-                })}
-              </Box>
-
-              {titleBarStyle !== 'default' && titleBarStyle !== state.titleBarStyle && (
-                <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
-                  Applied - changes take effect immediately.
-                </Typography>
-              )}
-            </ListItem>
-          </List>
-
-          <List
-            subheader={
-              <ListSubheader color="inherit" sx={subheaderSx}>
-                Display
-              </ListSubheader>
-            }
-          >
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={vinylIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                id="switch-list-label-start-in-vinyl"
-                primary="Start in Vinyl Mode"
-                secondary="Open on the turntable instead of the library"
-              />
-              <IOSSwitch
-                checked={startInVinyl}
-                onChange={e => {
-                  setStartInVinyl(e.target.checked);
-                  setStartInVinylMode(e.target.checked);
-                }}
-                sx={{
-                  mr: 0.5,
-                }}
-              />
-            </ListItem>
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={zoomIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                id="select-window-scale"
-                primary="Window Scaling"
-                secondary="Zoom factor applied to the entire app window"
-              />
-              <Select
-                size="small"
-                value={
-                  WINDOW_SCALE_OPTIONS.includes(windowScale)
-                    ? windowScale
-                    : (WINDOW_SCALE_OPTIONS.find(o => Math.abs(o - windowScale) < 0.001) ?? 1)
-                }
-                onChange={e => {
-                  const next = Number(e.target.value);
-                  const applied = setWindowScale(next);
-                  setWindowScaleState(applied);
-                }}
-                sx={{ minWidth: 110, mr: 0.5 }}
-              >
-                {WINDOW_SCALE_OPTIONS.map(opt => (
-                  <MenuItem key={opt} value={opt}>
-                    {Math.round(opt * 100)}%
-                  </MenuItem>
-                ))}
-              </Select>
-            </ListItem>
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={accessibilityIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                id="switch-list-label-always-show-scrollbar"
-                primary="Always show scrollbars"
-                secondary="Keep the scrollbar on screen and expanded instead of letting it fade out when you stop scrolling"
-              />
-              <IOSSwitch
-                checked={state.alwaysShowScrollbar}
-                onChange={e =>
-                  dispatch({ type: 'SET_ALWAYS_SHOW_SCROLLBAR', payload: e.target.checked })
-                }
-                sx={{
-                  mr: 0.5,
-                }}
-              />
-            </ListItem>
-          </List>
-          <List
-            subheader={
-              <ListSubheader color="inherit" sx={subheaderSx}>
-                Streams
-              </ListSubheader>
-            }
-          >
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={streamIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                id="select-stream-history"
-                primary="Keep recently played for"
-                secondary="Bookmarked songs will be kept forever, everything else will be vanished."
-              />
-              <Select
-                size="small"
-                value={streamHistoryDays}
-                onChange={e => {
-                  const next = Number(e.target.value);
-                  setStreamHistoryDaysState(next);
-                  setStreamHistoryDays(next);
-                }}
-                sx={{ minWidth: 110, mr: 0.5 }}
-              >
-                {STREAM_HISTORY_DAY_OPTIONS.map(opt => (
-                  <MenuItem key={opt} value={opt}>
-                    {opt} day{opt === 1 ? '' : 's'}
-                  </MenuItem>
-                ))}
-              </Select>
-            </ListItem>
-          </List>
-          <List
-            subheader={
-              <ListSubheader color="inherit" sx={subheaderSx}>
-                Artist Name Handling
-              </ListSubheader>
-            }
-          >
-            <ListItem sx={{ flexDirection: 'column', alignItems: 'flex-start' }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, width: '100%' }}>
-                <ListItemIcon sx={{ minWidth: 36 }}>
-                  <Icon icon={artistIcon} width="1.5rem" />
-                </ListItemIcon>
-                <ListItemText
-                  primary="Artist Name Handling"
-                  secondary="Control how multi-artist tags are split into separate artists. Edit the rules, then apply them to your library."
-                  secondaryTypographyProps={{ fontSize: '0.75rem' }}
-                />
-              </Box>
-
-              <Box sx={{ pl: { xs: 0, sm: 6 }, width: '100%' }}>
-                <Typography variant="subtitle2" sx={{ mb: 0.25 }}>
-                  Separators
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ display: 'block', mb: 1 }}
-                >
-                  Characters used to split a tag into multiple artists (e.g. &quot;,&quot; and
-                  &quot;&amp;&quot;).
-                </Typography>
-                <ChipListEditor
-                  values={artistSeparators}
-                  onChange={handleSeparatorsChange}
-                  placeholder="Add a separator"
-                  ariaLabel="Add multi-artist separator"
-                  removeConfirm={value => ({
-                    title: 'Remove separator?',
-                    message: `Remove "${value}" from the multi-artist separators?`,
-                    detail:
-                      'Artist tags will no longer be split on this character once you apply the rules.',
-                    confirmLabel: 'Remove',
-                    destructive: true,
-                  })}
-                />
-
-                <Divider sx={{ my: 2 }} />
-
-                <Typography variant="subtitle2" sx={{ mb: 0.25 }}>
-                  Exceptions
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ display: 'block', mb: 1 }}
-                >
-                  Names kept intact even when they contain a separator (e.g. &quot;AC/DC&quot;).
-                </Typography>
-                <ChipListEditor
-                  values={artistExceptions}
-                  onChange={handleExceptionsChange}
-                  placeholder="Add an exception"
-                  ariaLabel="Add multi-artist exception"
-                  removeConfirm={value => ({
-                    title: 'Remove exception?',
-                    message: `Remove "${value}" from the artist name exceptions?`,
-                    detail: 'Tags matching this name will be split again once you apply the rules.',
-                    confirmLabel: 'Remove',
-                    destructive: true,
-                  })}
-                />
-
-                <Divider sx={{ my: 2 }} />
-
-                <Stack
-                  direction={{ xs: 'column', sm: 'row' }}
-                  spacing={1}
-                  alignItems={{ xs: 'stretch', sm: 'center' }}
-                >
-                  <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
-                    {applyingArtistRules
-                      ? 'Re-splitting your library under the new rules…'
-                      : artistRulesDirty
-                        ? 'Your library still uses the previous rules.'
-                        : 'Re-splits every track from its stored tags — no files are re-read, no album art is rebuilt.'}
-                  </Typography>
-                  <Button
-                    startIcon={
-                      applyingArtistRules ? (
-                        <CircularProgress size={16} color="inherit" />
-                      ) : (
-                        <Icon icon={syncIcon} height={'1.25rem'} />
-                      )
-                    }
-                    variant={artistRulesDirty ? 'contained' : 'outlined'}
-                    size="small"
-                    disableElevation
-                    disabled={isScanningLibrary}
-                    onClick={handleApplyArtistRules}
-                    sx={{ flexShrink: 0 }}
-                  >
-                    {applyingArtistRules ? 'Applying…' : 'Apply to Library'}
-                  </Button>
-                </Stack>
-              </Box>
-            </ListItem>
-          </List>
-          <List
-            subheader={
-              <ListSubheader color="inherit" sx={subheaderSx}>
-                Notifications
-              </ListSubheader>
-            }
-          >
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={windowPlayIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                id="switch-list-label-wifi"
-                primary="Now Playing Overlay"
-                secondary="Shows above other apps"
-              />
-              <IOSSwitch
-                checked={overlayEnabled}
-                onChange={e => {
-                  setOverlayEnabledState(e.target.checked);
-                  setOverlayEnabled(e.target.checked);
-                }}
-                sx={{
-                  mr: 0.5,
-                }}
-              />
-            </ListItem>
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={windowPlayIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                id="switch-list-label-artist-images"
-                primary="Fetch artist images"
-                secondary="Automatically load artist profile images in lists"
-              />
-              <IOSSwitch
-                checked={artistImageFetchEnabled}
-                onChange={e => {
-                  setArtistImageFetchEnabledState(e.target.checked);
-                  setArtistImageFetchingEnabled(e.target.checked);
-                }}
-                sx={{
-                  mr: 0.5,
-                }}
-              />
-            </ListItem>
-            <ListItem>
-              <ListItemIcon>
-                <Icon icon={artistIcon} width={'2rem'} />
-              </ListItemIcon>
-              <ListItemText
-                primary="Retry artists with no match"
-                secondary={
-                  missedArtists > 0
-                    ? `${missedArtists} artist${missedArtists === 1 ? '' : 's'} came back empty and won't be looked up again on their own`
-                    : 'No artists are waiting on a retry'
-                }
-              />
-              <Button
-                startIcon={
-                  retryingArtists ? (
-                    <CircularProgress size={16} color="inherit" />
-                  ) : (
-                    <Icon icon={syncIcon} height={'1.25rem'} />
-                  )
-                }
-                variant="outlined"
-                size="small"
-                disabled={retryingArtists || missedArtists === 0 || !artistImageFetchEnabled}
-                onClick={() => {
-                  setRetryingArtists(true);
-                  invokeEventToMainProcess('retry-missed-artists')
-                    .then(() => setMissedArtists(0))
-                    .catch(() => undefined)
-                    .finally(() => setRetryingArtists(false));
-                }}
-                sx={{ mr: 0.5, flexShrink: 0 }}
-              >
-                Retry
-              </Button>
-            </ListItem>
-          </List>
-          <List
-            subheader={
-              <ListSubheader color="inherit" sx={subheaderSx}>
-                Scrobbling
-              </ListSubheader>
-            }
-          >
-            {(scrobbler ?? []).map(s => (
-              <ScrobblerRow
-                key={s.provider}
-                status={s}
-                busy={scrobblerBusy === s.provider}
-                awaitingApproval={awaitingApproval === s.provider}
-                actionError={
-                  scrobblerError?.provider === s.provider ? scrobblerError.message : null
-                }
-                onToggle={enabled =>
-                  runScrobblerAction(s.provider, () =>
-                    invokeEventToMainProcess('scrobbler-set-enabled', {
-                      provider: s.provider,
-                      enabled,
-                    })
-                  )
-                }
-                onDisconnect={() =>
-                  runScrobblerAction(s.provider, () =>
-                    invokeEventToMainProcess('scrobbler-disconnect', { provider: s.provider })
-                  )
-                }
-                onStartWebAuth={baseUrl =>
-                  runScrobblerAction(s.provider, async () => {
-                    await invokeEventToMainProcess('scrobbler-auth-start', {
-                      provider: s.provider,
-                      baseUrl,
-                    });
-                    setAwaitingApproval(s.provider);
-                    return null;
-                  })
-                }
-                onFinishWebAuth={() =>
-                  runScrobblerAction(s.provider, async () => {
-                    const status = await invokeEventToMainProcess('scrobbler-auth-finish', {
-                      provider: s.provider,
-                    });
-                    setAwaitingApproval(null);
-                    return status;
-                  })
-                }
-                onConnectToken={(token, baseUrl) =>
-                  runScrobblerAction(s.provider, () =>
-                    invokeEventToMainProcess('scrobbler-connect-token', {
-                      provider: s.provider,
-                      token,
-                      baseUrl,
-                    })
-                  )
-                }
+          <SettingsGroup>
+            {TOP_PAGES.map(id => (
+              <SettingsNavCard
+                key={id}
+                icon={PAGE_ICONS[id]}
+                title={SETTINGS_PAGES[id].title}
+                description={SETTINGS_PAGES[id].summary}
+                onClick={() => openSubpage(id)}
               />
             ))}
-          </List>
+          </SettingsGroup>
+
           <List
             subheader={
               <ListSubheader color="inherit" sx={subheaderSx}>
@@ -1784,6 +2000,33 @@ const Settings: React.FC = () => {
               </ListSubheader>
             }
           >
+            <ListItem>
+              <ListItemIcon>
+                <Icon icon={archiveIcon} width={'2rem'} />
+              </ListItemIcon>
+              <ListItemText
+                primary="Backup"
+                secondary="Settings, playlists, favourites, play history and more, in one file"
+              />
+              <Stack direction="row" spacing={1} sx={{ mr: 0.5, flexShrink: 0 }}>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={isScanningLibrary || backupBusy}
+                  onClick={() => openBackupDialog('backup')}
+                >
+                  Back Up
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={isScanningLibrary || backupBusy}
+                  onClick={() => openBackupDialog('restore')}
+                >
+                  Restore
+                </Button>
+              </Stack>
+            </ListItem>
             <ListItem disableGutters>
               <Accordion
                 expanded={resetExpanded}
@@ -1817,8 +2060,8 @@ const Settings: React.FC = () => {
                 <AccordionDetails>
                   <Stack spacing={1.5} alignItems="flex-start">
                     <Typography variant="body2" color="text.secondary">
-                      Wipe your library, settings, themes and cached art, individually or all at
-                      once. Music files on disk are never touched.
+                      Wipe your library, settings, themes, cached art and recommendation data,
+                      individually or all at once. Music files on disk are never touched.
                     </Typography>
                     <Button
                       variant="contained"
@@ -1865,6 +2108,7 @@ const Settings: React.FC = () => {
                   py: 1,
                   position: 'relative',
                   zIndex: 3,
+                  bgcolor: insetSurface,
                 }}
               >
                 <ListItem sx={{ alignItems: 'flex-start', gap: 2 }}>
@@ -1881,7 +2125,7 @@ const Settings: React.FC = () => {
                       An open source cross-platform music player, licensed{' '}
                       {appInfo?.license ?? 'GPL-3.0'}.
                     </Typography>
-                    <Stack direction="row" spacing={1} sx={{ pt: 0.5 }}>
+                    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ pt: 0.5 }}>
                       <Button
                         size="small"
                         variant="outlined"
@@ -1891,6 +2135,14 @@ const Settings: React.FC = () => {
                         }
                       >
                         Website
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="inherit"
+                        onClick={() => sendEventToMainProcess('open-help')}
+                      >
+                        Help
                       </Button>
                       <Button
                         size="small"
@@ -1906,6 +2158,22 @@ const Settings: React.FC = () => {
                       <Button
                         size="small"
                         variant="outlined"
+                        color="inherit"
+                        onClick={() => setChangelogOpen(true)}
+                      >
+                        Changelog
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="inherit"
+                        onClick={() => setLicensesOpen(true)}
+                      >
+                        Licenses
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
                         color="info"
                         onClick={() =>
                           invokeEventToMainProcess('open-dir', { variant: 'appdata' }).catch(
@@ -1914,6 +2182,15 @@ const Settings: React.FC = () => {
                         }
                       >
                         Data folder
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        // During an update the title bar pill is the control.
+                        disabled={['checking', 'downloading', 'ready'].includes(update.state)}
+                        onClick={checkForUpdate}
+                      >
+                        {update.state === 'checking' ? 'Checking…' : 'Check for updates'}
                       </Button>
                     </Stack>
                   </Stack>
@@ -1949,20 +2226,30 @@ const Settings: React.FC = () => {
               </Card>
             </Box>
           </List>
-        </Container>
+        </MotionContainer>
+        {subpage && (
+          <MotionContainer
+            key={subpage}
+            maxWidth={PAGE_WIDTH}
+            initial={{ x: enteredFromDeeper ? -drillX : drillX, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            transition={DRILL}
+          >
+            {SubpageView ? <SubpageView open={openSubpage} /> : sectionPages[subpage]?.()}
+          </MotionContainer>
+        )}
       </Box>
 
       <FactoryResetDialog open={resetOpen} onClose={() => setResetOpen(false)} />
+      <ChangelogDialog
+        open={changelogOpen}
+        onClose={() => setChangelogOpen(false)}
+        stableOnly={appInfo?.channel === 'stable'}
+      />
+      <LicensesDialog open={licensesOpen} onClose={() => setLicensesOpen(false)} />
+      {backupDialog}
 
       <DuplicateTracksDialog open={duplicatesOpen} onClose={() => setDuplicatesOpen(false)} />
-      <SurroundSyncDialog
-        open={surroundOpen}
-        onClose={() => {
-          setSurroundOpen(false);
-          // Finishing setup switches the output to surround.
-          setOutputDeviceIdState(getAudioOutputDeviceId());
-        }}
-      />
 
       <ThemeEditorDialog
         open={editorOpen}

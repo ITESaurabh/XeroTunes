@@ -1,10 +1,10 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Titlebar from './Titlebar';
 import { alpha, Theme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 import { Alert, IconButton, Paper, Snackbar, Stack, useMediaQuery } from '@mui/material';
 import Grid from '@mui/material/Unstable_Grid2/Grid2';
-import { useMatch, useOutlet } from 'react-router';
+import { useLocation, useMatch, useNavigate, useOutlet } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import KeyboardArrowUpRounded from '@mui/icons-material/KeyboardArrowUpRounded';
 
@@ -12,8 +12,11 @@ import PlayBar from './PlayBar';
 import MainDrawer from './MainDrawer';
 import AppDrawer from './AppDrawer';
 import { store } from '../utils/store';
-import { PLAYBACK_ERROR_EVENT } from '../utils/LocStoreUtil';
+import { getLeftMenu, PLAYBACK_ERROR_EVENT } from '../utils/LocStoreUtil';
 import SearchDialog from './SearchDialog';
+import { DEFAULT_MENU_ORDER, MENU_ITEMS } from './menuItems';
+import { arrangeMenu, isDivider, visibleMenu } from '../utils/leftMenu';
+import { useKeyboardShortcuts, type KeyboardShortcut } from '../utils/useKeyboardShortcuts';
 
 // In: the library fades under the deck. Out: it is already there beneath the
 // deck lifting off, so nothing double-exposes. No initial={false} on its
@@ -35,6 +38,38 @@ function Layout() {
   // itself instead of re-rendering as the route it is leaving for.
   const outlet = useOutlet();
 
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // MainDrawer's condition for disabling its items.
+  const libraryBusy = (state.isScanningLibrary && state.scanMode !== 'quick') || state.isSyncing;
+  const shortcuts = useMemo<KeyboardShortcut[]>(() => {
+    const togglePlayBar = () =>
+      dispatch({ type: 'SET_PLAYER_BAR_VISIBLE', payload: !state.isPlayerBarVisible });
+    const openMenuItem = (n: number) => {
+      if (libraryBusy) return;
+      const { order, hidden } = getLeftMenu();
+      const id = visibleMenu(arrangeMenu(DEFAULT_MENU_ORDER, order), hidden).filter(
+        i => !isDivider(i)
+      )[n - 1];
+      const item = id ? MENU_ITEMS.get(id) : undefined;
+      if (!item) return;
+      // Replacing on the current page, as <Link> does.
+      if (item.href) navigate(item.href, { replace: item.href === pathname });
+      else item.onOpen?.();
+      if (isPhone) dispatch({ type: 'SET_MENU_EXPANDED', payload: false });
+    };
+    return [
+      { key: 'b', yieldToFocus: true, action: togglePlayBar },
+      { key: 'b', ctrl: true, action: togglePlayBar },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        key: String(i + 1),
+        ctrl: true,
+        action: () => openMenuItem(i + 1),
+      })),
+    ];
+  }, [dispatch, navigate, pathname, isPhone, libraryBusy, state.isPlayerBarVisible]);
+  useKeyboardShortcuts(shortcuts);
+
   // PlayBar unmounts with the track it is reporting on, so the snackbar lives here.
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   useEffect(() => {
@@ -43,17 +78,34 @@ function Layout() {
     return () => window.removeEventListener(PLAYBACK_ERROR_EVENT, handler);
   }, []);
 
+  // The queue pins rows above the bar, so it needs the real top edge. barFloat mirrors the
+  // bottom/y offsets below; the height changes with the lyrics panel and the window size.
+  const barRef = useRef<HTMLDivElement>(null);
+  const barFloat = isPhone ? 0 : 20;
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const report = () =>
+      dispatch({ type: 'SET_PLAYBAR_INSET', payload: barFloat + el.offsetHeight });
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [barFloat, dispatch]);
+
   useEffect(() => {
     if (isPhone) {
       dispatch({ type: 'SET_MENU_EXPANDED', payload: false });
     } else {
       dispatch({ type: 'SET_MENU_EXPANDED', payload: true });
     }
-  }, [isPhone]);
+  }, [isPhone, dispatch]);
 
   // Clipped so the deck's lift-off, scaled past the edges, never scrolls the window.
+  // `clip`, not `hidden`: a hidden box still scrolls when something inside it is
+  // focused or scrolled into view, which slid the whole app up under the title bar.
   return (
-    <Box height={'100%'} position="relative" overflow="hidden">
+    <Box height={'100%'} position="relative" overflow="clip">
       <Titlebar />
       <Box display={'flex'} height={'100%'}>
         <AnimatePresence>
@@ -89,7 +141,7 @@ function Layout() {
             flex: 1,
             position: 'relative',
             minWidth: 0,
-            overflow: 'hidden',
+            overflow: 'clip',
           }}
         >
           <AnimatePresence>
@@ -106,13 +158,12 @@ function Layout() {
                   sx={{
                     height: '100%',
                     flex: 1,
-                    width: '100%',
-                    maxWidth: '100%',
+                    width: 'calc(100% + 1px)',
+                    maxWidth: 'none',
                     minWidth: 0,
                     p: 0,
-                    m: 0,
-                    borderTop: theme => `1px solid ${theme.palette.surfaces.glassBorder}`,
-                    borderLeft: theme => `1px solid ${theme.palette.surfaces.glassBorder}`,
+                    m: '0 -1px -1px 0',
+                    border: theme => `1px solid ${theme.palette.surfaces.glassBorder}`,
                     overflow: 'hidden',
                   }}
                   container
@@ -161,6 +212,7 @@ function Layout() {
             }}
           >
             <Box
+              ref={barRef}
               sx={{
                 width: '100%',
                 margin: 'auto',

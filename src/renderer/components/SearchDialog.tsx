@@ -277,7 +277,7 @@ export default function SearchDialog() {
     }
 
     setIsSearching(true);
-    const timeoutId = setTimeout(async () => {
+    const search = async () => {
       try {
         const results = await invokeEventToMainProcess('search-library', { query: searchQuery });
         setSearchResults(results as SearchResults);
@@ -296,7 +296,8 @@ export default function SearchDialog() {
       } finally {
         setIsSearching(false);
       }
-    }, 600);
+    };
+    const timeoutId = setTimeout(() => void search(), 600);
 
     return () => clearTimeout(timeoutId);
   }, [searchQuery, invokeEventToMainProcess]);
@@ -453,6 +454,9 @@ export default function SearchDialog() {
         </Box>
       );
     });
+    // The helpers read only searchResults and the stable dispatch and navigate;
+    // listing them would rebuild the grid every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchResults, selectedResultIndex]);
 
   return (
@@ -482,7 +486,7 @@ export default function SearchDialog() {
         direction="row"
         alignItems="center"
         spacing={2}
-        sx={{ p: 1.5, backgroundColor: (theme: Theme) => theme.palette.background.paper }}
+        sx={{ p: 1.5 }}
       >
         <TextField
           inputRef={ref}
@@ -526,10 +530,7 @@ export default function SearchDialog() {
       </Stack>
       <DialogContent
         dividers={!!searchQuery}
-        sx={{
-          backgroundColor: (theme: Theme) => theme.palette.background.paper,
-          p: 0,
-        }}
+        sx={{ p: 0 }}
       >
         <Collapse in={!searchQuery} timeout={{ enter: 1000, exit: 500 }}>
           <Box sx={{ p: 3, textAlign: 'center', flex: 1 }}>

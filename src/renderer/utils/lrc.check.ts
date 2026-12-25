@@ -1,6 +1,7 @@
 /** Self-check: run with `node src/renderer/utils/lrc.check.ts`. */
 import assert from 'node:assert';
 import {
+  bestLyrics,
   clearFrom,
   formatLrcTime,
   nextStampAfter,
@@ -30,8 +31,8 @@ assert.equal(formatLrcTime(-500), '00:00.00');
 
 // ── parseLrc ───────────────────────────────────────────────────────────────
 // Pasted plain text is the starting state of every new sync.
-const pasted = parseLrc('I push myself to the edge\nFeel it in my chest');
-assert.deepEqual(texts(pasted), ['I push myself to the edge', 'Feel it in my chest']);
+const pasted = parseLrc('First line of the verse\nSecond line of the verse');
+assert.deepEqual(texts(pasted), ['First line of the verse', 'Second line of the verse']);
 assert.deepEqual(times(pasted), [null, null]);
 
 // Centiseconds, milliseconds and bare seconds all appear in real files.
@@ -210,5 +211,21 @@ assert.deepEqual(texts(reconcile(synced, 'one two\r\nmiddle\r\nthree')), [
   'three',
 ]);
 assert.deepEqual(times(reconcile(synced, 'one two\r\nmiddle\r\nthree')), [1000, 2000, 3000]);
+
+// ── bestLyrics ─────────────────────────────────────────────────────────────
+
+const opt = (source: string, type: string, at: number) => ({ source, type, at });
+const lrcPlain = opt('LRC file', 'unsynced', 300);
+const tagsPlain = opt('Embedded', 'unsynced', 500);
+const tagsSynced = opt('Embedded', 'synced', 100);
+const lrclibSynced = opt('LRCLIB', 'synced', 900);
+const lrclibPlain = opt('LRCLIB', 'unsynced', 900);
+
+assert.equal(bestLyrics([]), null);
+assert.equal(bestLyrics([lrcPlain, tagsPlain]), tagsPlain, 'same quality: newest');
+assert.equal(bestLyrics([tagsPlain, tagsSynced]), tagsSynced, 'synced beats a newer plain');
+assert.equal(bestLyrics([lrcPlain, lrclibSynced]), lrclibSynced, 'LRCLIB fills in synced');
+assert.equal(bestLyrics([lrclibPlain, lrcPlain]), lrcPlain, 'a plain lookup never hides the file');
+assert.equal(bestLyrics([lrclibSynced, tagsSynced]), tagsSynced, 'own synced beats LRCLIB synced');
 
 console.log('lrc.check.ts OK');

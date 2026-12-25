@@ -12,7 +12,6 @@ import {
   Typography,
   styled,
   useMediaQuery,
-  useTheme,
 } from '@mui/material';
 import type { Theme } from '@mui/material/styles';
 import { AnimatePresence, motion } from 'motion/react';
@@ -39,12 +38,20 @@ import {
   toText,
   type Line,
 } from '../../utils/lrc';
-import { resolveLyrics, sidecarPathFor, type LyricsSource } from '../../utils/lyricsSource';
+import {
+  SOURCE_LABELS,
+  sidecarPathFor,
+  type LyricsOption,
+  type LyricsSource,
+} from '../../utils/lyricsSource';
+import { LRCLIB_NOTES, useTrackLyrics } from '../../utils/useTrackLyrics';
+import LyricsSourceMenu from '../../components/LyricsSourceMenu';
 import { useIpc } from '../../state/ipc';
 import { useKeyboardShortcuts, type KeyboardShortcut } from '../../utils/useKeyboardShortcuts';
 import { useConfirm } from '../../utils/useConfirm';
 import { setNavGuard } from '../../utils/navGuard';
 import { getVolumeLevel, setVolumeLevel } from '../../utils/LocStoreUtil';
+import { volumeGain } from '../../utils/deckMix';
 import { toMediaSrc } from '../../utils/misc';
 import { isTaggable } from '../../../config/constants';
 import { store, type Track } from '../../utils/store';
@@ -57,21 +64,12 @@ const SEEK_STEP = 5;
  *  which the studio does not drive. */
 const noop = () => undefined;
 
-/**
- * A sidecar and embedded tags can both hold lyrics for one track and the
- * resolver silently prefers the sidecar, so the studio says which it opened.
- */
-const SOURCE_LABEL: Record<LyricsSource, string> = {
-  'LRC file': 'Source: .lrc',
-  Embedded: 'Source: Embedded',
-  Server: 'Source: Server',
-};
-
 // Padding, not margin: a top margin here collapses through the ancestor chain
 // and the studio ends up underneath the fixed title bar.
 const Root = styled(motion.div)(({ theme }) => ({
   display: 'flex',
   height: '100vh',
+  overflow: 'hidden',
   paddingTop: TITLEBAR_H,
   boxSizing: 'border-box',
   backgroundColor: theme.palette.background.default,
@@ -134,7 +132,6 @@ type Tab = 'edit' | 'sync';
 export default function LyricStudio() {
   const { trackId } = useParams();
   const navigate = useNavigate();
-  const theme = useTheme();
   const isPhone = useMediaQuery(({ breakpoints }: Theme) => breakpoints.down('md'));
   const { state, dispatch } = useContext(store);
   const confirm = useConfirm();
@@ -157,7 +154,7 @@ export default function LyricStudio() {
   /** Null when the track had no lyrics anywhere. */
   const [source, setSource] = useState<LyricsSource | null>(null);
 
-  const audioRef = useRef<HTMLAudioElement>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
   // 0-100, the scale the play bar's volume control uses. Seeded from, and
@@ -187,23 +184,70 @@ export default function LyricStudio() {
       const row = rows?.[0] ?? null;
       if (cancelled) return;
       setTrack(row);
-
-      if (row?.Uri) {
-        const found = await resolveLyrics(row.Uri as string, row.Id);
-        if (cancelled) return;
-        const parsed = splitEndMark(found ? parseLrc(found.content) : []);
-        setSource(found?.source ?? null);
-        setLines(parsed.lines);
-        setEndMs(parsed.endMs);
-        setDraft(toText(parsed.lines));
-        setSavedLrc(toLrc(parsed.lines, parsed.endMs));
-      }
-      setLoading(false);
-    })();
+      // With a song, loading ends once its lyrics are in, below.
+      if (!row?.Uri) setLoading(false);
+    })().catch(err => {
+      console.error('[lyric-studio] Load failed:', err);
+      if (!cancelled) setLoading(false);
+    });
     return () => {
       cancelled = true;
     };
   }, [trackId, invokeEventToMainProcess]);
+
+  // Never auto-fetches: here LRCLIB is looked up only when picked from the source menu.
+  const lyrics = useTrackLyrics(uri, track?.Id, false);
+  const {
+    options: lyricOptions,
+    shown: shownLyrics,
+    current: currentSource,
+    lrclib,
+    choose,
+    answerPrompt,
+    reload: reloadLyrics,
+  } = lyrics;
+  /** What the editor was last filled from, so a failed lookup can put the menu back. */
+  const applied = useRef<LyricsOption | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!lyricOptions) return;
+    // A pending or failed LRCLIB lookup has nothing to show; the editor keeps its text.
+    if (applied.current !== undefined && (shownLyrics === applied.current || !shownLyrics)) return;
+    applied.current = shownLyrics;
+    const parsed = splitEndMark(shownLyrics ? parseLrc(shownLyrics.content) : []);
+    setSource(shownLyrics?.source ?? null);
+    setLines(parsed.lines);
+    setEndMs(parsed.endMs);
+    setDraft(toText(parsed.lines));
+    setSavedLrc(toLrc(parsed.lines, parsed.endMs));
+    setLoading(false);
+  }, [lyricOptions, shownLyrics]);
+
+  useEffect(() => {
+    const back = () => choose(applied.current?.source ?? null);
+    if (lrclib === 'ask') {
+      // 'Not now', not 'No thanks': a native dialog's Escape lands here too, and
+      // shouldn't switch LRCLIB off for good.
+      void confirm({
+        title: 'Online lyrics',
+        message: 'Look up lyrics on LRCLIB?',
+        detail:
+          "This sends the song's title, artist, album and length to lrclib.net. You can change this later in Settings > Online Lookups.",
+        confirmLabel: 'Turn on',
+        cancelLabel: 'Not now',
+      }).then(yes => {
+        answerPrompt(yes ? 'on' : 'later');
+        if (!yes) back();
+      });
+      return;
+    }
+    const note = LRCLIB_NOTES[lrclib];
+    if (!note) return;
+    setToast({ ok: false, msg: `${note[0]}. ${note[1]}` });
+    back();
+    // Only a change of lookup state: choose() changes with the sources and would repeat the toast.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lrclib]);
 
   // ── Playback ─────────────────────────────────────────────────────────────
   // The studio owns this element. Entering the route unmounted the play bar, so
@@ -214,11 +258,15 @@ export default function LyricStudio() {
   // no <audio> mounted. An effect would fire there against a null ref and never
   // run again, leaving the element with no source.
 
-  // `loading` is a dep for the same reason: the element does not exist yet on
-  // the render where the volume is first known.
-  useEffect(() => {
-    if (audioRef.current) audioRef.current.volume = volume / 100;
-  }, [volume, loading]);
+  // Ref callback, not an effect: AnimatePresence mounts the body only after the
+  // spinner's exit animation. The `volume` dep re-runs it on every change.
+  const attachAudio = useCallback(
+    (el: HTMLAudioElement | null) => {
+      audioRef.current = el;
+      if (el) el.volume = volumeGain(volume);
+    },
+    [volume]
+  );
 
   /**
    * The desktop rail is `permanent` and ignores this flag, so here it only ever
@@ -288,12 +336,12 @@ export default function LyricStudio() {
     (next: Tab | null) => {
       if (!next || next === tab) return;
       if (next === 'sync' && !hasLyrics) return;
+      // Coming back leaves the draft alone: Sync only changes timings, and rewriting
+      // the textarea from code would wipe its Ctrl+Z history.
       if (tab === 'edit') {
         const merged = reconcile(lines, draft);
         setLines(merged);
         setCursor(c => (c < 0 ? -1 : Math.min(c, merged.length)));
-      } else {
-        setDraft(toText(lines));
       }
       setTab(next);
     },
@@ -448,15 +496,41 @@ export default function LyricStudio() {
         // this the Save button stays lit on a file that is already saved.
         setDraft(toText(merged));
         setSavedLrc(lrc);
-        setSource(target === 'sidecar' ? 'LRC file' : 'Embedded');
+        const written = target === 'sidecar' ? 'LRC file' : 'Embedded';
+        setSource(written);
         setSaveOpen(false);
+        // Pinned: ranked by quality, a synced source elsewhere would replace what was just saved.
+        reloadLyrics(written);
       } catch (err) {
         setToast({ ok: false, msg: err instanceof Error ? err.message : String(err) });
       } finally {
         setSaving(false);
       }
     },
-    [uri, track, currentLines, endMs, invokeEventToMainProcess]
+    [uri, track, currentLines, endMs, invokeEventToMainProcess, reloadLyrics]
+  );
+
+  const chooseSource = useCallback(
+    async (next: LyricsSource) => {
+      if (next === currentSource) return;
+      if (
+        dirty &&
+        !(await confirm({
+          title: 'Lyric Studio',
+          message: `Replace your unsaved lyrics with the ones from ${SOURCE_LABELS[next]}?`,
+          detail: 'The changes you made since the last save will be lost.',
+          confirmLabel: 'Replace',
+          destructive: true,
+        }))
+      )
+        return;
+      choose(next);
+    },
+    [currentSource, dirty, confirm, choose]
+  );
+  const onChooseSource = useCallback(
+    (next: LyricsSource) => void chooseSource(next),
+    [chooseSource]
   );
 
   /**
@@ -535,12 +609,7 @@ export default function LyricStudio() {
                 paddingTop: TITLEBAR_H,
                 width: '100%',
                 maxWidth: DRAWER_WIDTH,
-                backgroundColor:
-                  theme.palette.mode === 'dark'
-                    ? theme.palette.surfaces.control
-                    : theme.palette.background.paper,
                 overflow: 'hidden',
-                borderRight: 'none',
               },
             }}
           >
@@ -571,11 +640,16 @@ export default function LyricStudio() {
                   xs: 'none',
                   sm: 'inherit',
                 },
+                alignItems: 'center',
+                gap: 1,
               }}
             >
-              <Typography variant="body2" noWrap sx={{ opacity: 0.6, pl: 1 }}>
-                {source ? SOURCE_LABEL[source] : 'No lyrics found for this track yet'}
-              </Typography>
+              <LyricsSourceMenu
+                current={currentSource}
+                options={lyricOptions}
+                onChoose={onChooseSource}
+              />
+              {lrclib === 'loading' && <CircularProgress size={16} />}
             </Box>
             <TabPill exclusive value={tab} onChange={(_e, next: Tab | null) => switchTab(next)}>
               <ToggleButton value="edit">
@@ -594,7 +668,8 @@ export default function LyricStudio() {
             <Box sx={{ flex: 1, display: 'flex', justifyContent: 'flex-end' }}>
               <Button
                 variant="contained"
-                disabled={!dirty}
+                // LRCLIB's lyrics live only in the app's cache until saved here.
+                disabled={!dirty && source !== 'LRCLIB'}
                 onClick={() => setSaveOpen(true)}
                 startIcon={<Icon icon={saveIcon} height="1.2em" />}
               >
@@ -603,9 +678,8 @@ export default function LyricStudio() {
             </Box>
           </Stack>
 
-          {tab === 'edit' ? (
-            <Editor value={draft} onChange={setDraft} />
-          ) : (
+          <Editor value={draft} onChange={setDraft} hidden={tab !== 'edit'} />
+          {tab === 'sync' && (
             <SyncStudio
               lines={lines}
               cursor={cursor}
@@ -623,7 +697,7 @@ export default function LyricStudio() {
             <PlaybackProgress
               audioRef={audioRef}
               duration={duration}
-              trackId={track.Id as string | number}
+              trackId={track.Id}
               paused={!playing}
               inline
               onSeekCommit={noop}
@@ -632,7 +706,7 @@ export default function LyricStudio() {
         </Main>
 
         <audio
-          ref={audioRef}
+          ref={attachAudio}
           src={toMediaSrc(uri)}
           preload="auto"
           onError={() => setToast({ ok: false, msg: `Could not play this file: ${uri}` })}

@@ -19,12 +19,17 @@ import heartOffIcon from '@iconify/icons-fluent/heart-off-24-regular';
 import albumIcon from '@iconify/icons-fluent/album-24-regular';
 import artistIcon from '@iconify/icons-fluent/mic-24-regular';
 import editIcon from '@iconify/icons-fluent/edit-24-regular';
+import tagIcon from '@iconify/icons-fluent/tag-24-regular';
+import copyIcon from '@iconify/icons-fluent/copy-24-regular';
 import infoIcon from '@iconify/icons-fluent/info-24-regular';
+import qualityIcon from '@iconify/icons-fluent/pulse-24-regular';
 import revealIcon from '@iconify/icons-fluent/folder-arrow-right-24-regular';
 import chevronRightIcon from '@iconify/icons-fluent/chevron-right-20-regular';
 import DownloadMenuItem from './DownloadMenuItem';
+import CopyInfoMenu from './CopyInfoMenu';
 import { useNewPlaylist } from './NewPlaylistItem';
 import SongInfoDialog from './SongInfoDialog';
+import QualityReportDialog from './QualityReportDialog';
 import TagEditorDialog, { EditableTrack } from './TagEditorDialog';
 import { useIpc } from '../state/ipc';
 import { store, Track } from '../utils/store';
@@ -71,11 +76,13 @@ interface Props {
 const TrackContextMenu: React.FC<Props> = ({ menu, onClose, extra }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { invokeEventToMainProcess } = useIpc();
+  const { invokeEventToMainProcess, sendEventToMainProcess } = useIpc();
   const { state, dispatch } = useContext(store);
 
   const [playlistAnchor, setPlaylistAnchor] = useState<HTMLElement | null>(null);
+  const [copyAnchor, setCopyAnchor] = useState<HTMLElement | null>(null);
   const [infoSong, setInfoSong] = useState<Track | null>(null);
+  const [qualitySong, setQualitySong] = useState<Track | null>(null);
   const [editTracks, setEditTracks] = useState<EditableTrack[] | null>(null);
   const [isFavourite, setIsFavourite] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -106,11 +113,12 @@ const TrackContextMenu: React.FC<Props> = ({ menu, onClose, extra }) => {
 
   const close = useCallback(() => {
     setPlaylistAnchor(null);
+    setCopyAnchor(null);
     onClose();
   }, [onClose]);
 
   const { newPlaylistItem, newPlaylistDialog } = useNewPlaylist(
-    useCallback(() => (song?.Id != null ? [song.Id as string | number] : []), [song]),
+    useCallback(() => (song?.Id != null ? [song.Id] : []), [song]),
     close,
     useCallback((name: string) => setToast(`Added to ${name}`), [])
   );
@@ -119,15 +127,9 @@ const TrackContextMenu: React.FC<Props> = ({ menu, onClose, extra }) => {
     (next: boolean) => {
       if (!song) return;
       close();
-      // Nothing playing yet, so there is no queue to slot into; start it instead.
-      if (!state.track) {
-        dispatch({ type: 'SET_QUEUE', payload: { queue: [song], index: 0 } });
-        dispatch({ type: 'SET_CURR_TRACK', payload: song });
-        dispatch({ type: 'SET_IS_PLAYING', payload: true });
-        return;
-      }
       dispatch({ type: 'ENQUEUE', payload: { tracks: [song], next } });
-      setToast(next ? 'Playing next' : 'Added to queue');
+      // With nothing playing the song starts instead, so no toast.
+      if (state.track) setToast(next ? 'Playing next' : 'Added to queue');
     },
     [song, state.track, dispatch, close]
   );
@@ -234,7 +236,7 @@ const TrackContextMenu: React.FC<Props> = ({ menu, onClose, extra }) => {
           onClick={() => {
             if (song?.Id != null && typeof uri === 'string') {
               setEditTracks([
-                { Id: song.Id as number | string, Uri: uri, Title: song.Title as string },
+                { Id: song.Id, Uri: uri, Title: song.Title as string },
               ]);
             }
             close();
@@ -244,6 +246,25 @@ const TrackContextMenu: React.FC<Props> = ({ menu, onClose, extra }) => {
             <Icon icon={editIcon} width={20} />
           </ListItemIcon>
           <ListItemText>Edit tags</ListItemText>
+        </MenuItem>
+        <MenuItem
+          disabled={typeof song?.Id !== 'number' || typeof uri !== 'string' || !isTaggable(uri)}
+          onClick={() => {
+            sendEventToMainProcess('open-tag-manager', { trackIds: [song?.Id] });
+            close();
+          }}
+        >
+          <ListItemIcon>
+            <Icon icon={tagIcon} width={20} />
+          </ListItemIcon>
+          <ListItemText>Open in Tag Manager</ListItemText>
+        </MenuItem>
+        <MenuItem onClick={e => setCopyAnchor(e.currentTarget)}>
+          <ListItemIcon>
+            <Icon icon={copyIcon} width={20} />
+          </ListItemIcon>
+          <ListItemText>Copy info as</ListItemText>
+          <Icon icon={chevronRightIcon} width={18} style={{ marginLeft: 8, opacity: 0.6 }} />
         </MenuItem>
         <MenuItem
           disabled={isRemote || typeof uri !== 'string'}
@@ -258,6 +279,19 @@ const TrackContextMenu: React.FC<Props> = ({ menu, onClose, extra }) => {
           <ListItemText>Show in file explorer</ListItemText>
         </MenuItem>
         <DownloadMenuItem song={song} onDone={close} />
+        {/* The check reads the whole file, which a stream doesn't give us. */}
+        <MenuItem
+          disabled={isRemote || typeof uri !== 'string'}
+          onClick={() => {
+            setQualitySong(song);
+            close();
+          }}
+        >
+          <ListItemIcon>
+            <Icon icon={qualityIcon} width={20} />
+          </ListItemIcon>
+          <ListItemText>Quality report</ListItemText>
+        </MenuItem>
         <MenuItem
           onClick={() => {
             setInfoSong(song);
@@ -287,6 +321,13 @@ const TrackContextMenu: React.FC<Props> = ({ menu, onClose, extra }) => {
         ))}
       </Menu>
 
+      <CopyInfoMenu
+        track={song}
+        anchorEl={copyAnchor}
+        onClose={close}
+        onCopied={text => setToast(`Copied “${text}”`)}
+      />
+
       {newPlaylistDialog}
 
       <SongInfoDialog
@@ -294,6 +335,12 @@ const TrackContextMenu: React.FC<Props> = ({ menu, onClose, extra }) => {
         onClose={() => setInfoSong(null)}
         track={infoSong}
         songPath={(infoSong?.Uri as string) ?? null}
+      />
+
+      <QualityReportDialog
+        open={qualitySong !== null}
+        onClose={() => setQualitySong(null)}
+        track={qualitySong}
       />
 
       {editTracks && (

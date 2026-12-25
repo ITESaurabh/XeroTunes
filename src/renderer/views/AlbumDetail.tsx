@@ -1,6 +1,5 @@
 import React, { useContext, useEffect, useCallback, useState } from 'react';
 import {
-  alpha,
   Box,
   Collapse,
   Typography,
@@ -13,22 +12,33 @@ import {
 import { useParams, useLocation, useNavigate } from 'react-router';
 import { FixedSizeList, ListChildComponentProps } from 'react-window';
 import AutoSizer from 'react-virtualized-auto-sizer';
-import { motion, useMotionValue, useSpring } from 'motion/react';
+import { motion, useMotionValue, useSpring, useTransform } from 'motion/react';
 import { useQuery } from '@tanstack/react-query';
 import { useIpc } from '../state/ipc';
 import { store, Track } from '../utils/store';
 import { QUERY_KEYS } from '../constants/queryKeys';
+import { useLeaveWhenEmpty } from '../utils/useLeaveWhenEmpty';
 import { useScrollHidePlayerBar } from '../utils/useScrollHidePlayerBar';
 import { useScrollRestoration } from '../utils/useScrollRestoration';
 import FloatingScrollbar from '../components/FloatingScrollbar';
+import PlaybarListInner from '../components/PlaybarListInner';
 import { Icon } from '@iconify/react';
 import edit24Regular from '@iconify/icons-fluent/edit-24-regular';
 import ImagePreviewDialog from '../components/ImagePreviewDialog';
 import TagEditorDialog, { EditableTrack } from '../components/TagEditorDialog';
 import SelectionBar, { toEditableTracks, useTrackSelection } from '../components/SelectionBar';
-import { detailBannerBg } from '../styles/listSx';
+import {
+  blurredArtSx,
+  detailArtSize,
+  detailArtSx,
+  detailBannerArtBg,
+  detailBannerBg,
+  detailInfoPadSx,
+} from '../styles/listSx';
+import { formatTotalDuration } from '../utils/formatDuration';
 import { DEFAULT_AA, isTaggable } from '../../config/constants';
 import ArtistCell from '../components/ArtistCell';
+import Marquee from '../components/Marquee';
 import TrackRow, { TRACK_ROW_H } from '../components/TrackRow';
 import { useTrackMenu } from '../components/TrackContextMenu';
 
@@ -42,32 +52,12 @@ interface AlbumSong extends Track {
   Duration?: number;
 }
 
-function totalDuration(songs: AlbumSong[]): string {
-  const total = songs.reduce((acc, s) => acc + (s.Duration || 0), 0);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  if (h > 0) return `${h} hr ${m} min`;
-  return `${m} min`;
-}
-
 function formatTrackNumber(trackNumber?: string | number | null): number | null {
   if (trackNumber === null || trackNumber === undefined || trackNumber === '') return null;
   const num = typeof trackNumber === 'number' ? trackNumber : Number(trackNumber);
   if (Number.isNaN(num)) return null;
   return Math.trunc(num);
 }
-
-const PLAYBAR_SPACE = 220;
-const ListInner = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ style, ...rest }, ref) => (
-    <div
-      ref={ref}
-      style={{ ...style, height: Number(style?.height ?? 0) + PLAYBAR_SPACE }}
-      {...rest}
-    />
-  )
-);
-ListInner.displayName = 'ListInner';
 
 const AlbumDetail: React.FC = () => {
   const { albumId } = useParams<{ albumId: string }>();
@@ -84,6 +74,7 @@ const AlbumDetail: React.FC = () => {
   const {
     data: songs = [] as AlbumSong[],
     isLoading,
+    isSuccess,
     error,
   } = useQuery({
     queryKey: [QUERY_KEYS.ALBUM_SONGS, albumId],
@@ -93,6 +84,7 @@ const AlbumDetail: React.FC = () => {
       >,
     enabled: !!albumId,
   });
+  useLeaveWhenEmpty(isSuccess && songs.length === 0, '/main_window/albums');
 
   const { selectedIds, selected, toggleAt, toggleAll, clear } = useTrackSelection(songs);
   const [selectionEditor, setSelectionEditor] = useState<EditableTrack[] | null>(null);
@@ -136,7 +128,6 @@ const AlbumDetail: React.FC = () => {
     if (idx >= 0) listRef.current.scrollToItem(idx, 'center');
   }, [focusTrackId, focusTs, songs]);
 
-  // Derive album metadata from first song
   const albumTitle = songs[0]?.AlbumTitle ?? 'Unknown Album';
   // Prefer the album artist; only fall back to the track artist when the album
   // has no album artist tagged. The distinction matters for navigation: an
@@ -166,21 +157,20 @@ const AlbumDetail: React.FC = () => {
 
   const [isHeaderCondensed, setIsHeaderCondensed] = useState(false);
 
-  const expandedImageSize = isPhone ? 112 : 200;
-  const condensedImageSize = isPhone ? 60 : 100;
+  const expandedImageSize = detailArtSize(isPhone);
+  const condensedImageSize = detailArtSize(isPhone, true);
   const expandedTitleSize = isPhone ? 22 : 34;
   const condensedTitleSize = isPhone ? 16 : 22;
 
-  const headerHeightVal = useMotionValue(isPhone ? 180 : 260);
   const imageSizeVal = useMotionValue(expandedImageSize);
   const titleSizeVal = useMotionValue(expandedTitleSize);
 
-  const animatedHeaderHeight = useSpring(headerHeightVal, { damping: 26, stiffness: 210 });
   const animatedImageSize = useSpring(imageSizeVal, { damping: 28, stiffness: 220 });
+  // Motion only adds px to width/height-type keys; a bare number for minHeight is dropped.
+  const artMinHeight = useTransform(animatedImageSize, v => `${v}px`);
   const animatedTitleSize = useSpring(titleSizeVal, { damping: 24, stiffness: 200 });
 
   useEffect(() => {
-    headerHeightVal.set(isHeaderCondensed ? 130 : isPhone ? 180 : 260);
     imageSizeVal.set(isHeaderCondensed ? condensedImageSize : expandedImageSize);
     titleSizeVal.set(isHeaderCondensed ? condensedTitleSize : expandedTitleSize);
   }, [
@@ -188,10 +178,8 @@ const AlbumDetail: React.FC = () => {
     condensedTitleSize,
     expandedImageSize,
     expandedTitleSize,
-    headerHeightVal,
     imageSizeVal,
     isHeaderCondensed,
-    isPhone,
     titleSizeVal,
   ]);
 
@@ -216,7 +204,7 @@ const AlbumDetail: React.FC = () => {
 
   const Row = useCallback(
     ({ index, style }: ListChildComponentProps) => {
-      const song = songs[index] as AlbumSong;
+      const song = songs[index];
       return (
         <div style={style}>
           <TrackRow
@@ -236,7 +224,17 @@ const AlbumDetail: React.FC = () => {
         </div>
       );
     },
-    [songs, state.track?.Id, state.isPlaying, isPhone, handlePlayAll, selectedIds, toggleAt]
+    [
+      songs,
+      state.track?.Id,
+      state.isPlaying,
+      isPhone,
+      handlePlayAll,
+      selectedIds,
+      toggleAt,
+      ROW_HEIGHT,
+      openTrackMenu,
+    ]
   );
 
   return (
@@ -250,63 +248,30 @@ const AlbumDetail: React.FC = () => {
     >
       {/* Album header */}
       <Box
-        component={motion.div}
-        initial={false}
-        style={{ height: animatedHeaderHeight }}
         sx={{
           display: 'flex',
           alignItems: 'center',
-          gap: 3,
-          px: { xs: 2, md: 4 },
           flexShrink: 0,
           position: 'relative',
           overflow: 'hidden',
           borderRadius: '0.5rem 0 0 0',
-          background: detailBannerBg,
+          background: coverSrc ? detailBannerArtBg : detailBannerBg,
         }}
       >
-        {/* Blurred background art */}
-        {coverSrc && (
-          <Box
-            component="img"
-            src={coverSrc}
-            sx={{
-              position: 'absolute',
-              inset: 0,
-              borderRadius: 1,
-              overflow: 'hidden',
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              filter:
-                theme.palette.mode === 'dark'
-                  ? 'blur(60px) brightness(0.5)'
-                  : 'blur(60px) saturate(1.5)',
-              transform: 'scale(1.2)',
-              pointerEvents: 'none',
-            }}
-          />
-        )}
-        {/* brightness() scales luminance, so a dark cover stays dark and swallows the
-            theme's black text. A flat alpha wash lands in the same readable band
-            whatever the cover looks like. */}
-        {coverSrc && theme.palette.mode === 'light' && (
-          <Box
-            sx={{
-              position: 'absolute',
-              inset: 0,
-              pointerEvents: 'none',
-              bgcolor: alpha(theme.palette.background.paper, 0.65),
-            }}
-          />
-        )}
+        {coverSrc && <Box component="img" src={coverSrc} alt="" sx={blurredArtSx} />}
         <Box
-          sx={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 3 }}
+          sx={{
+            position: 'relative',
+            zIndex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            minWidth: 0,
+          }}
         >
           {/* Album art */}
           <Box
             component={motion.div}
-            style={{ width: animatedImageSize, height: animatedImageSize }}
+            style={{ width: animatedImageSize, minHeight: artMinHeight }}
             role={coverSrc ? 'button' : undefined}
             tabIndex={coverSrc ? 0 : -1}
             onClick={() => {
@@ -320,11 +285,7 @@ const AlbumDetail: React.FC = () => {
               }
             }}
             sx={{
-              borderRadius: 0.5,
-              overflow: 'hidden',
-              flexShrink: 0,
-              boxShadow:
-                theme.palette.mode === 'dark' ? '0 8px 32px rgba(0,0,0,0.6)' : theme.shadows[8],
+              ...detailArtSx,
               cursor: coverSrc ? 'zoom-in' : 'default',
             }}
           >
@@ -337,7 +298,7 @@ const AlbumDetail: React.FC = () => {
           </Box>
 
           {/* Album info */}
-          <Box sx={{ minWidth: 0 }}>
+          <Box sx={{ minWidth: 0, ...detailInfoPadSx }}>
             {!isHeaderCondensed && (
               <Typography
                 variant="caption"
@@ -346,23 +307,24 @@ const AlbumDetail: React.FC = () => {
                 Album
               </Typography>
             )}
-            <motion.span
-              style={{
-                fontSize: animatedTitleSize,
-                fontWeight: 800,
-                lineHeight: 1.1,
-                display: 'block',
-                marginBottom: 4,
-                // White only where the banner is actually dimmed to near-black.
-                color:
-                  coverSrc && theme.palette.mode === 'dark' ? '#fff' : theme.palette.text.primary,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {albumTitle}
-            </motion.span>
+            <Marquee text={albumTitle}>
+              <motion.span
+                title={albumTitle}
+                style={{
+                  fontSize: animatedTitleSize,
+                  fontWeight: 800,
+                  lineHeight: 1.1,
+                  display: 'block',
+                  marginBottom: 4,
+                  // White only where the banner is actually dimmed to near-black.
+                  color:
+                    coverSrc && theme.palette.mode === 'dark' ? '#fff' : theme.palette.text.primary,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {albumTitle}
+              </motion.span>
+            </Marquee>
             <Box
               sx={{
                 display: 'flex',
@@ -392,7 +354,8 @@ const AlbumDetail: React.FC = () => {
               )}
               {songs.length > 0 && (
                 <Typography variant="body2" sx={{ ml: 0.5 }}>
-                  · {songs.length} {songs.length === 1 ? 'song' : 'songs'} · {totalDuration(songs)}
+                  · {songs.length} {songs.length === 1 ? 'song' : 'songs'} ·{' '}
+                  {formatTotalDuration(songs)}
                 </Typography>
               )}
             </Box>
@@ -462,7 +425,7 @@ const AlbumDetail: React.FC = () => {
                 itemSize={ROW_HEIGHT}
                 initialScrollOffset={initialScrollOffset}
                 overscanCount={20}
-                innerElementType={ListInner}
+                innerElementType={PlaybarListInner}
                 onScroll={handleScroll}
               >
                 {Row}

@@ -1,8 +1,11 @@
-/* eslint-disable @typescript-eslint/no-var-requires */
 // Rules that decide what the library contains: how an artist tag splits into
-// artists, and whether a file still belongs to a music folder. Plain JS with no
-// deps so the scan worker, the main process and test_libraryRules.js can all load it.
+// artists, whether a file still belongs to a music folder, and which folders can
+// be read. Plain JS with no deps so the scan worker, the main process and
+// test_libraryRules.js can all load it.
+const fs = require('fs');
 const path = require('path');
+
+const SUPPORTED_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.opus', '.aac', '.flac', '.webm', '.m4a'];
 
 let multiArtistSeparators = [',', '&'];
 let multiArtistExceptions = ['AC/DC', '+/-'];
@@ -98,4 +101,77 @@ function isUnderAnyRoot(uri, roots) {
   });
 }
 
-module.exports = { applyLibrarySettings, splitArtists, isUnderAnyRoot };
+// Only the top folder's readdir throws, which readFolders reads as offline. An
+// unreadable child (dangling junction, System Volume Information) is skipped,
+// so its tracks drop instead of the whole folder going offline.
+function getAllSupportedFiles(dir, supportedFileTypes) {
+  let results = [];
+  const list = fs.readdirSync(dir);
+  for (const file of list) {
+    const filePath = path.join(dir, file);
+    try {
+      if (fs.statSync(filePath).isDirectory()) {
+        results = results.concat(getAllSupportedFiles(filePath, supportedFileTypes));
+      } else if (supportedFileTypes.includes(path.extname(filePath).toLowerCase())) {
+        results.push(filePath);
+      }
+    } catch (err) {
+      console.warn('[scan] Skipped unreadable path:', filePath, err?.message || err);
+    }
+  }
+  return results;
+}
+
+// An unreadable folder is an unplugged drive or dead share, not deleted music,
+// so the scans keep its tracks. A readable empty folder had its music deleted.
+// ponytail: an unmounted Linux fstab mount point (/mnt/nas) reads as an empty
+// folder, so a scan drops its tracks; check /proc/self/mounts if that bites.
+function readFolders(folders, supportedFileTypes) {
+  const online = new Map();
+  const offline = [];
+  for (const folder of folders) {
+    try {
+      online.set(folder.Uri, getAllSupportedFiles(folder.Uri, supportedFileTypes));
+    } catch (err) {
+      console.warn('[scan] Folder unavailable:', folder.Uri, err?.message || err);
+      offline.push(folder.Uri);
+    }
+  }
+  return { online, offline };
+}
+
+/** Whole milliseconds, so a stored value compares equal. */
+function fileMtime(filePath) {
+  try {
+    return Math.trunc(fs.statSync(filePath).mtimeMs);
+  } catch {
+    return null;
+  }
+}
+
+// A row from before FileMtime existed is re-read only if its file changed after it was added.
+// ponytail: a tagger set to keep the modified date hides its edit; Full Rescan still reads it.
+function changedOnDisk(tracks, mtimeOf) {
+  const reread = [];
+  const stamp = [];
+  for (const track of tracks) {
+    const mtime = mtimeOf(track.Uri);
+    if (mtime == null || mtime === track.FileMtime) continue;
+    if (track.FileMtime != null || (track.DateAdded != null && mtime > track.DateAdded)) {
+      reread.push(track);
+    } else {
+      stamp.push({ id: track.Id, mtime });
+    }
+  }
+  return { reread, stamp };
+}
+
+module.exports = {
+  SUPPORTED_EXTENSIONS,
+  applyLibrarySettings,
+  splitArtists,
+  isUnderAnyRoot,
+  readFolders,
+  fileMtime,
+  changedOnDisk,
+};

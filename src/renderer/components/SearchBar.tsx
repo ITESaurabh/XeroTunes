@@ -26,7 +26,6 @@ export default function SearchBar({ open, tempDrawer, toggleDrawer }: SearchBarP
         display: 'flex',
         alignItems: 'center',
         px: 1,
-        mt: 1,
         mb: 2,
         ...(open && {
           bgcolor: 'surfaces.elevated',

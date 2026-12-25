@@ -21,8 +21,13 @@ import {
   displayPath,
   parentPath,
   stripNamespace,
+  withLogin,
+  withoutAnyCredentials,
+  withoutCredentials,
 } from './registry';
 import { applyLibrarySettings, splitArtists } from '../utils/libraryRules';
+import { capCover } from '../utils/coverArt';
+import { isSealed, openSecret, protectionEnabled, sealSecret } from '../utils/secrets';
 import type {
   ConnectInput,
   MetadataMode,
@@ -162,7 +167,7 @@ function toCredentials(row: SourceRow): SourceCredentials {
     baseUrl: row.BaseUrl ?? '',
     username: row.Username,
     userId: row.UserId,
-    accessToken: row.AccessToken,
+    accessToken: openSecret(row.AccessToken),
     deviceId: row.DeviceId,
     config,
   };
@@ -340,7 +345,11 @@ function createImporter(ctx: ImportContext) {
     }
 
     const genreId = track.genres[0] ? getOrCreateGenre(track.genres[0]) : null;
-    const uri = ctx.provider.streamUrl(ctx.credentials, track.remoteId);
+    // Stored without the login; installSourceAuth adds it back per request.
+    const uri = withoutCredentials(
+      ctx.type,
+      ctx.provider.streamUrl(ctx.credentials, track.remoteId)
+    );
     const albumArt = albumId != null ? path.join(ALBUM_ART_DIR, `${albumId}.jpg`) : null;
     // Scheme-qualified so the folder tree can group by server and remote paths
     // can never collide with local ones.
@@ -441,7 +450,7 @@ async function downloadAlbumArt(
       jobs
         .slice(i, i + 4)
         .map(([albumId, url]) =>
-          downloadTo(url, path.join(ALBUM_ART_DIR, `${albumId}.jpg`), headers)
+          downloadCover(url, path.join(ALBUM_ART_DIR, `${albumId}.jpg`), headers)
         )
     );
     onProgress?.(Math.min(i + 4, jobs.length), jobs.length);
@@ -661,7 +670,7 @@ function clearMissingArt(sourceId: number): void {
   })();
 }
 
-async function downloadTo(
+async function downloadCover(
   url: string,
   destPath: string,
   headers?: Record<string, string>
@@ -672,7 +681,7 @@ async function downloadTo(
     // The art loop skips any album whose file already exists, so a truncated
     // write here would never be retried.
     const tmp = `${destPath}.part`;
-    fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
+    fs.writeFileSync(tmp, await capCover(Buffer.from(await res.arrayBuffer())));
     fs.renameSync(tmp, destPath);
     return true;
   } catch {
@@ -705,12 +714,51 @@ export async function addSource(
         credentials.baseUrl,
         credentials.username,
         credentials.userId,
-        credentials.accessToken,
+        sealSecret(credentials.accessToken),
         credentials.deviceId,
         JSON.stringify(credentials.config ?? {})
       );
     refreshSourceAuth();
     return { success: true, sourceId: Number(info.lastInsertRowid) };
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+/**
+ * A new token for a server already added. Re-adding would give it a new row and
+ * device id, which unlinks its tracks from playlists, favourites and history.
+ */
+export async function signInAgain(
+  id: number,
+  input: Omit<ConnectInput, 'baseUrl' | 'deviceId'>
+): Promise<{ success: boolean; error?: string }> {
+  const row = getSourceRow(id);
+  const provider = row && getProvider(row.Type);
+  if (!row?.BaseUrl || !provider) {
+    return { success: false, error: 'That server is no longer in the library' };
+  }
+  try {
+    const { credentials } = await provider.connect({
+      ...input,
+      baseUrl: row.BaseUrl,
+      deviceId: row.DeviceId ?? undefined,
+    });
+    // Track addresses carry the user id, so another account is another source.
+    if (row.UserId && credentials.userId && credentials.userId !== row.UserId) {
+      return {
+        success: false,
+        error:
+          'That is a different account from the one this server was added with. Add it as a new server instead.',
+      };
+    }
+    db.prepare('UPDATE Source SET Username = ?, AccessToken = ? WHERE Id = ?').run(
+      credentials.username,
+      sealSecret(credentials.accessToken),
+      id
+    );
+    refreshSourceAuth();
+    return { success: true };
   } catch (err) {
     return { success: false, error: (err as Error).message };
   }
@@ -753,33 +801,86 @@ export function removeSource(id: number): { success: boolean } {
   return { success: true };
 }
 
+const storedTokens = () =>
+  db
+    .prepare('SELECT Id, AccessToken FROM Source WHERE AccessToken IS NOT NULL')
+    .all() as Array<{ Id: number; AccessToken: string }>;
+
+export const hasSealedTokens = (): boolean => storedTokens().some(r => isSealed(r.AccessToken));
+
+/**
+ * Seals or opens tokens to match the setting; returns how many the keyring wouldn't open.
+ * Does nothing before `ready`.
+ */
+export function resealStoredTokens(): number {
+  const protect = protectionEnabled();
+  const update = db.prepare('UPDATE Source SET AccessToken = ? WHERE Id = ?');
+  let locked = 0;
+  for (const { Id, AccessToken } of storedTokens()) {
+    if (isSealed(AccessToken) === protect) continue;
+    const next = protect ? sealSecret(AccessToken) : openSecret(AccessToken);
+    if (next === null) locked++;
+    else if (next !== AccessToken) update.run(next, Id);
+  }
+  refreshSourceAuth();
+  return locked;
+}
+
 // ── Request auth ─────────────────────────────────────────────────────────────
-// A provider whose server wants an Authorization header rather than a token in
-// the URL (WebDAV) can't be reached by <audio> or <img>, which send neither.
-// The header is injected into the renderer's requests for that source's URLs
-// instead, from the same credentials the provider was handed.
+// Track.Uri carries no login and <audio>/<img> can't add one, so the renderer's
+// requests to a source get it here: a header (WebDAV) or a redirect to the same
+// URL with the login's query parameters (the rest).
 
-let authRules: Array<{ prefix: string; headers: Record<string, string> }> = [];
+interface AuthRule {
+  prefix: string;
+  headers: Record<string, string> | null;
+  login: (() => Record<string, string>) | null;
+}
 
-/** Called whenever the set of sources changes; the hook reads the cache, not the DB. */
+// ponytail: the first source at an address wins, so two accounts on one server
+// share a login; resolve the source from Track.Uri if that ever matters.
+let authRules: AuthRule[] = [];
+
+/** Called whenever the set of sources changes; the hooks read the cache, not the DB. */
 export function refreshSourceAuth(): void {
   authRules = (db.prepare('SELECT * FROM Source').all() as SourceRow[]).flatMap(row => {
     const provider = getProvider(row.Type);
-    const headers = row.BaseUrl ? provider?.requestHeaders?.(toCredentials(row)) : null;
-    return headers && Object.keys(headers).length
-      ? [{ prefix: (row.BaseUrl as string).replace(/\/+$/, '') + '/', headers }]
-      : [];
+    if (!provider || !row.BaseUrl || !(provider.requestHeaders || provider.loginParams)) return [];
+    const credentials = toCredentials(row);
+    return [
+      {
+        prefix: row.BaseUrl.replace(/\/+$/, '') + '/',
+        headers: provider.requestHeaders?.(credentials) ?? null,
+        login: provider.loginParams ? () => provider.loginParams!(credentials) : null,
+      },
+    ];
   });
+}
+
+/** For a client the hooks can't reach: a Chromecast, an exported file. */
+export function withSourceLogin(url: string): string {
+  const rule = authRules.find(r => r.login && url.startsWith(r.prefix));
+  if (!rule?.login) return url;
+  try {
+    return withLogin(url, rule.login());
+  } catch {
+    // No token (the keyring wouldn't open it); the server's 401 reports that.
+    return url;
+  }
 }
 
 export function installSourceAuth(ses: Session): void {
   refreshSourceAuth();
-  // Fires for every http request the app makes, so it stays a startsWith over a
-  // list that is empty until a source needs it.
+  // Both fire for every http request the app makes, so they stay a startsWith
+  // over a list that is empty until a source needs it.
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    const signed = withSourceLogin(details.url);
+    callback(signed === details.url ? {} : { redirectURL: signed });
+  });
   ses.webRequest.onBeforeSendHeaders(
     { urls: ['http://*/*', 'https://*/*'] },
     (details, callback) => {
-      const rule = authRules.find(r => details.url.startsWith(r.prefix));
+      const rule = authRules.find(r => r.headers && details.url.startsWith(r.prefix));
       callback({
         requestHeaders: rule
           ? { ...details.requestHeaders, ...rule.headers }
@@ -787,6 +888,38 @@ export function installSourceAuth(ses: Session): void {
       });
     }
   );
+}
+
+/** Takes the login out of addresses older versions stored with it. */
+export function stripStoredLogins(): void {
+  const tracks = db
+    .prepare(
+      `SELECT Track.Id, Track.Uri, Source.Type FROM Track
+       JOIN Source ON Source.Id = Track.SourceId
+       WHERE Track.Uri LIKE 'http%'`
+    )
+    .all() as Array<{ Id: number; Uri: string; Type: string }>;
+  const entries = db
+    .prepare(
+      `SELECT PlaylistTrack.Id, PlaylistTrack.Uri, Source.Type FROM PlaylistTrack
+       LEFT JOIN Track ON Track.Id = PlaylistTrack.TrackId
+       LEFT JOIN Source ON Source.Id = Track.SourceId
+       WHERE PlaylistTrack.Uri LIKE 'http%'`
+    )
+    .all() as Array<{ Id: number; Uri: string; Type: string | null }>;
+  const updateTrack = db.prepare('UPDATE Track SET Uri = ? WHERE Id = ?');
+  const updateEntry = db.prepare('UPDATE PlaylistTrack SET Uri = ? WHERE Id = ?');
+  db.transaction(() => {
+    for (const t of tracks) {
+      const uri = withoutCredentials(t.Type, t.Uri);
+      if (uri !== t.Uri) updateTrack.run(uri, t.Id);
+    }
+    // A row whose server was removed has no type to go by, so every known login parameter goes.
+    for (const e of entries) {
+      const uri = e.Type ? withoutCredentials(e.Type, e.Uri) : withoutAnyCredentials(e.Uri);
+      if (uri !== e.Uri) updateEntry.run(uri, e.Id);
+    }
+  })();
 }
 
 // ── Per-track lookups, served from the server on demand ──────────────────────
@@ -1012,9 +1145,15 @@ export async function downloadTrack(
     };
   }
 
-  const trackNo = row.TrackNumber ? String(row.TrackNumber).padStart(2, '0') + ' ' : '';
-  const ext = (row.Extension || 'mp3').replace(/^\./, '').toLowerCase();
+  // Track number and extension come from the server too; either could carry "../".
+  const n = parseInt(String(row.TrackNumber ?? ''), 10);
+  const trackNo = n > 0 ? String(n).padStart(2, '0') + ' ' : '';
+  const reported = (row.Extension ?? '').replace(/^\./, '').toLowerCase();
+  const ext = /^[a-z0-9]{1,5}$/.test(reported) ? reported : 'mp3';
   const dest = path.join(dir, `${trackNo}${safeSegment(row.Title ?? '', 'Untitled')}.${ext}`);
+  if (path.dirname(dest) !== dir) {
+    return { success: false, error: 'The server sent a file name that would leave the folder' };
+  }
 
   try {
     fs.mkdirSync(dir, { recursive: true });
@@ -1045,7 +1184,7 @@ export function removeDownload(trackId: number): { success: boolean; error?: str
   if (/^https?:\/\//i.test(row.Uri)) return { success: true };
   unlinkQuietly(row.Uri);
   db.prepare('UPDATE Track SET Uri = ? WHERE Id = ?').run(
-    provider.streamUrl(r.credentials, r.remoteId),
+    withoutCredentials(r.type, provider.streamUrl(r.credentials, r.remoteId)),
     trackId
   );
   return { success: true };

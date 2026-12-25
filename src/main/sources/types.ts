@@ -1,6 +1,5 @@
 /**
- * The seam every remote library plugs into: Jellyfin today, UPnP and Nextcloud
- * expected next.
+ * The seam every remote library plugs into.
  *
  * A provider's whole job is to turn a server into a flat list of RemoteTrack and
  * to hand back URLs for the bytes. It never touches the database: sync.ts owns
@@ -81,6 +80,8 @@ export interface ConnectInput {
   token?: string;
   /** Merged into the stored credentials' config; carries the metadata mode. */
   config?: Record<string, unknown>;
+  /** The stored one, when signing in again; track addresses carry it. */
+  deviceId?: string;
 }
 
 /**
@@ -140,6 +141,12 @@ export interface SourceProvider {
    * header rather than a token in the URL returns requestHeaders() as well.
    */
   streamUrl(_credentials: SourceCredentials, _remoteId: string): string;
+
+  /** Query parameters in streamUrl that carry the login. */
+  readonly credentialParams?: readonly string[];
+
+  /** Values for credentialParams. Called per request, so a salted login can be fresh each time. */
+  loginParams?(_credentials: SourceCredentials): Record<string, string>;
 
   /** The original file, for offline downloads. */
   downloadUrl(_credentials: SourceCredentials, _remoteId: string): string;

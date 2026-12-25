@@ -300,10 +300,11 @@ export const plexProvider: SourceProvider = {
   label: 'Plex',
   scheme: 'plex',
   tokenAuth: true,
+  credentialParams: ['X-Plex-Token'],
 
   async connect(input: ConnectInput): Promise<ConnectResult> {
     const baseUrl = trimTrailingSlash(input.baseUrl);
-    const deviceId = generateClientId();
+    const deviceId = input.deviceId || generateClientId();
     const pasted = input.token?.trim();
 
     if (!pasted && !(input.username && input.password)) {
@@ -337,7 +338,8 @@ export const plexProvider: SourceProvider = {
       // unauthenticated, which is worth asking before blaming the token.
       if ((err as { status?: number }).status === 401 && (await identity(baseUrl))?.claimed === false) {
         throw new Error(
-          'That server has not been claimed by a Plex account yet, so it refuses every token. Open it at its own address, sign in there to claim it, then connect here.'
+          'That server has not been claimed by a Plex account yet, so it refuses every token. Open it at its own address, sign in there to claim it, then connect here.',
+          { cause: err }
         );
       }
       throw err;
@@ -402,6 +404,10 @@ export const plexProvider: SourceProvider = {
   artUrl(c, track) {
     if (!track.artKey) return null;
     return apiUrl(c, track.artKey);
+  },
+
+  loginParams(c): Record<string, string> {
+    return c.accessToken ? { 'X-Plex-Token': c.accessToken } : {};
   },
 
   async details(c, remoteId): Promise<RemoteTrackDetails | null> {

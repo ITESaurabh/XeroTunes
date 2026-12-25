@@ -87,6 +87,9 @@ typings/
 # Webpack
 .webpack/
 
+# Written by Forge's generateAssets hook
+src/generated/
+
 # Vite
 .vite/
 
@@ -99,6 +102,7 @@ notes.txt
 .yarn/install-state.gz
 
 docs
+misc/
 .claude/
 .cursor/
 memory/

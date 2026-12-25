@@ -19,6 +19,7 @@ import { parseFile } from 'music-metadata';
 import Marquee from 'react-fast-marquee';
 import { formatTime, toMediaSrc } from '../../utils/misc';
 import { getVolumeLevel, setVolumeLevel } from '../../utils/LocStoreUtil';
+import { volumeGain } from '../../utils/deckMix';
 
 interface SongMeta {
   title: string;
@@ -71,14 +72,14 @@ export default function MiniPlayerView(): React.ReactElement {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const progressBarRef = useRef<unknown>(null);
   const fadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const volumeRef = useRef<number>(defaultVol / 100);
+  const volumeRef = useRef<number>(volumeGain(defaultVol));
   const muteVolumeRef = useRef<boolean>(false);
 
   useEffect(() => {
-    volumeRef.current = volume / 100;
+    volumeRef.current = volumeGain(volume);
     muteVolumeRef.current = muteVolume;
     if (audioRef.current && !fadeIntervalRef.current) {
-      audioRef.current.volume = muteVolume ? 0 : volume / 100;
+      audioRef.current.volume = muteVolume ? 0 : volumeGain(volume);
       audioRef.current.muted = muteVolume;
     }
   }, [volume, audioRef, muteVolume]);
@@ -89,7 +90,7 @@ export default function MiniPlayerView(): React.ReactElement {
     if (!path) return;
     const audioElement = audioRef.current;
     if (!audioElement) return;
-    // Without this, play() on a still-playing element races the src swap and rejects with "interrupted by a new load request" - silent until the user toggles play/pause.
+    // Without this, play() on a still-playing element races the src swap and rejects with "interrupted by a new load request", silent until the user toggles play/pause.
     audioElement.pause();
     audioElement.src = toMediaSrc(path);
     setPosition(0);
@@ -106,7 +107,7 @@ export default function MiniPlayerView(): React.ReactElement {
       })
       .catch(() => setSongMeta(initialMeta));
     dispatch({ type: 'SET_IS_PLAYING', payload: true });
-  }, [path]);
+  }, [path, dispatch]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -153,6 +154,7 @@ export default function MiniPlayerView(): React.ReactElement {
 
   useEffect(() => {
     const audioElement = audioRef.current;
+    if (!audioElement) return;
 
     const handleTimeUpdate = (): void => {
       if (!isSeeking) {
@@ -169,7 +171,7 @@ export default function MiniPlayerView(): React.ReactElement {
     return () => {
       audioElement.removeEventListener('timeupdate', handleTimeUpdate);
     };
-  }, [isSeeking, audioRef]);
+  }, [isSeeking, audioRef, dispatch]);
 
   const handleSliderChange = (_event: Event, newValue: number | number[]): void => {
     setPosition(newValue as number);
@@ -184,7 +186,7 @@ export default function MiniPlayerView(): React.ReactElement {
     newValue: number | number[]
   ): void => {
     const audioElement = audioRef.current;
-    audioElement.currentTime = newValue as number;
+    if (audioElement) audioElement.currentTime = newValue as number;
     setIsSeeking(false);
   };
 
@@ -217,7 +219,7 @@ export default function MiniPlayerView(): React.ReactElement {
             padding: theme.spacing(1, 2),
             justifyContent: 'space-between',
             alignItems: 'center',
-            '-webkit-app-region': 'drag',
+            WebkitAppRegion: 'drag',
           }}
         >
           <Typography fontSize={'0.875rem'} color={theme.palette.primary.main} fontWeight={500}>
@@ -227,7 +229,7 @@ export default function MiniPlayerView(): React.ReactElement {
           <Box
             display={'flex'}
             sx={{
-              '-webkit-app-region': 'none',
+              WebkitAppRegion: 'none',
             }}
             gap={'0.6rem'}
           >
@@ -326,7 +328,7 @@ export default function MiniPlayerView(): React.ReactElement {
                 sx={{ backgroundColor: theme.palette.surfaces.control }}
                 onClick={() => {
                   const audioElement = audioRef.current;
-                  audioElement.currentTime = audioElement.currentTime - 15;
+                  if (audioElement) audioElement.currentTime = audioElement.currentTime - 15;
                   setIsSeeking(false);
                 }}
               >
@@ -341,7 +343,7 @@ export default function MiniPlayerView(): React.ReactElement {
               <IconButton
                 onClick={() => {
                   const audioElement = audioRef.current;
-                  audioElement.currentTime = audioElement.currentTime + 15;
+                  if (audioElement) audioElement.currentTime = audioElement.currentTime + 15;
                   setIsSeeking(false);
                 }}
                 aria-label="next song"
@@ -370,6 +372,11 @@ export default function MiniPlayerView(): React.ReactElement {
                 onChange={handleVolumeChange}
                 onChangeCommitted={(event, newValue) => {
                   setVolumeLevel(newValue as number);
+                }}
+                onWheel={e => {
+                  const next = Math.max(0, Math.min(100, volume + (e.deltaY < 0 ? 1 : -1)));
+                  setVolume(next);
+                  setVolumeLevel(next);
                 }}
                 sx={{
                   color: volume >= 60 ? theme.palette.error.main : theme.palette.text.primary,

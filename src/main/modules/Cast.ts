@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import Bonjour from 'bonjour-service';
 import { CAST_RECEIVER_APP_ID } from '../../config/constants';
+import { withSourceLogin } from '../sources/sync';
 
 type BonjourBrowser = ReturnType<InstanceType<typeof Bonjour>['find']>;
 
@@ -19,9 +20,9 @@ interface DiscoveredService {
 import { inherits } from 'util';
 
 // castv2-client ships no types; it's a callback-based CommonJS module.
-/* eslint-disable @typescript-eslint/no-var-requires */
+/* eslint-disable @typescript-eslint/no-require-imports */
 const castv2 = require('castv2-client');
-/* eslint-enable @typescript-eslint/no-var-requires */
+/* eslint-enable @typescript-eslint/no-require-imports */
 const Client = castv2.Client;
 const DefaultMediaReceiver = castv2.DefaultMediaReceiver;
 
@@ -313,8 +314,7 @@ export function connect(deviceId: string): void {
 
   const onPlayer = (p: unknown) => {
     player = p;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const pl = player as any;
+    const pl = player;
     pl.on('status', handleStatus);
     // A castv2 request the device never answers leaves its 'message' listener on
     // the media controller forever; lift the 10-listener cap so an orphan can't
@@ -385,6 +385,7 @@ export async function loadMedia(payload: CastLoadPayload): Promise<void> {
     // A remote track is already served over HTTP, so the device can fetch it
     // straight from the source; proxying it would mean streaming every byte
     // through this machine, and the local file server would 404 on a URL anyway.
+    // The device gets none of our request hooks, so the login goes in the URL.
     const isRemote = /^https?:\/\//i.test(payload.filePath);
     mediaFilePath = isRemote ? null : payload.filePath;
     mediaArtPath =
@@ -395,7 +396,9 @@ export async function loadMedia(payload: CastLoadPayload): Promise<void> {
     // Cache-buster so the receiver refetches when the shared server path changes track.
     const ts = Date.now();
     const media = {
-      contentId: isRemote ? payload.filePath : `http://${ip}:${port}/media?ts=${ts}`,
+      contentId: isRemote
+        ? withSourceLogin(payload.filePath)
+        : `http://${ip}:${port}/media?ts=${ts}`,
       contentType: CONTENT_TYPES[path.extname(payload.filePath).toLowerCase()] ?? 'audio/mpeg',
       streamType: 'BUFFERED',
       metadata: {

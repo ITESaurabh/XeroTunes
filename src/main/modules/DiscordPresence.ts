@@ -6,18 +6,17 @@ export interface NowPlayingData {
   title: string;
   artist: string;
   album: string;
-  /** Whether the track is currently playing (false = paused) */
   isPlaying: boolean;
-  /** Current playback position in seconds */
+  /** Seconds. */
   position: number;
-  /** Total track duration in seconds */
+  /** Seconds. */
   duration: number;
 }
 
 let rpcClient: Client | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let currentActivity: NowPlayingData | null = null;
-/** Whether the user has enabled Discord presence */
+let currentActivityAt = 0;
 let presenceEnabled = false;
 
 const RECONNECT_DELAY_MS = 15_000;
@@ -32,7 +31,7 @@ function clearReconnectTimer() {
 function scheduleReconnect() {
   clearReconnectTimer();
   reconnectTimer = setTimeout(() => {
-    if (presenceEnabled) connect();
+    if (presenceEnabled) void connect();
   }, RECONNECT_DELAY_MS);
 }
 
@@ -48,7 +47,7 @@ async function destroyClient() {
 }
 
 async function connect() {
-  if (!presenceEnabled) return;
+  if (!presenceEnabled || !DISCORD_CLIENT_ID) return;
   if (rpcClient?.isConnected) return;
 
   await destroyClient();
@@ -58,17 +57,21 @@ async function connect() {
   rpcClient.on('ready', () => {
     clearReconnectTimer();
     if (currentActivity?.isPlaying) {
-      applyActivity(currentActivity);
+      // The last update can be minutes old if Discord was away, and playback kept going.
+      const elapsed = (Date.now() - currentActivityAt) / 1000;
+      applyActivity({ ...currentActivity, position: currentActivity.position + elapsed });
     }
   });
 
+  // Pinned to 1.4.0 for this: 1.5.x doesn't emit it when Discord closes the pipe.
   rpcClient.on('disconnected', () => {
-    destroyClient();
+    void destroyClient();
     if (presenceEnabled) scheduleReconnect();
   });
 
   try {
-    await rpcClient.connect();
+    // connect() never emits 'ready'; only login() does.
+    await rpcClient.login();
   } catch {
     await destroyClient();
     if (presenceEnabled) scheduleReconnect();
@@ -84,9 +87,8 @@ function applyActivity(data: NowPlayingData) {
 
   const activity: SetActivity = {
     type: 2, // Listening
-    name: `${data.title ?? 'Music'}`, // Line 0 — fixed string shown above track title
+    name: `${data.title ?? 'Music'}`, // Line 0, shown as "Listening to <name>"
     statusDisplayType: 0,
-    // endTimestamp:
     startTimestamp: new Date(now - data.position * 1000),
     // Line 1: track title
     details: data.title || 'Unknown Track',
@@ -95,7 +97,6 @@ function applyActivity(data: NowPlayingData) {
     // Large image is the app logo; its tooltip carries the album name
     largeImageKey: 'app_icon',
     largeImageText: 'XeroTunes',
-    // Small badge = play / pause indicator
     smallImageKey: data.isPlaying ? 'playing' : 'paused',
     smallImageText: data.isPlaying ? 'Playing' : 'Paused',
     instance: false,
@@ -108,32 +109,33 @@ function applyActivity(data: NowPlayingData) {
   }
 
   rpcClient.user.setActivity(activity).catch(() => {
-    destroyClient();
+    void destroyClient();
     if (presenceEnabled) scheduleReconnect();
   });
 }
 
 // Public API
 
-/** Enable or disable Discord presence. Connects / disconnects as needed. */
+/** Connects or disconnects as needed. */
 export function setPresenceEnabled(enabled: boolean): void {
   presenceEnabled = enabled;
   if (enabled) {
-    connect();
+    void connect();
   } else {
     clearReconnectTimer();
     if (rpcClient?.isConnected && rpcClient.user) {
       rpcClient.user.clearActivity().catch(() => undefined);
     }
-    destroyClient();
+    void destroyClient();
     currentActivity = null;
   }
 }
 
-/** Update the currently displayed activity. No-op if presence is disabled. */
+/** No-op while presence is disabled. */
 export function updatePresence(data: NowPlayingData): void {
   if (!presenceEnabled) return;
   currentActivity = data;
+  currentActivityAt = Date.now();
   if (!data.isPlaying) {
     if (rpcClient?.isConnected && rpcClient.user) {
       rpcClient.user.clearActivity().catch(() => undefined);
@@ -143,11 +145,10 @@ export function updatePresence(data: NowPlayingData): void {
   if (rpcClient?.isConnected) {
     applyActivity(data);
   } else {
-    connect();
+    void connect();
   }
 }
 
-/** Clear the activity (e.g. nothing is playing). */
 export function clearPresence(): void {
   currentActivity = null;
   if (rpcClient?.isConnected && rpcClient.user) {
@@ -158,7 +159,7 @@ export function clearPresence(): void {
 /** Call on app quit to cleanly tear down the RPC client. */
 export function destroyPresence(): void {
   clearReconnectTimer();
-  destroyClient();
+  void destroyClient();
   currentActivity = null;
   presenceEnabled = false;
 }

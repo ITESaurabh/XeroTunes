@@ -217,3 +217,19 @@ export function reconcile(previous: Line[], editedText: string): Line[] {
 
   return next;
 }
+
+/**
+ * Which of a song's lyrics to show: synced beats plain, the song's own beat
+ * LRCLIB's at the same quality, then the newest. LRCLIB's date is when it was
+ * fetched, so by date alone a lookup would bury the user's own file.
+ */
+export function bestLyrics<T extends { source: string; type: string; at: number }>(
+  options: T[]
+): T | null {
+  const better = (a: T, b: T) => {
+    if (a.type !== b.type) return a.type === 'synced';
+    if ((a.source === 'LRCLIB') !== (b.source === 'LRCLIB')) return b.source === 'LRCLIB';
+    return a.at > b.at;
+  };
+  return options.reduce<T | null>((best, o) => (!best || better(o, best) ? o : best), null);
+}

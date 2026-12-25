@@ -20,9 +20,12 @@ import image24Regular from '@iconify/icons-fluent/image-24-regular';
 import delete24Regular from '@iconify/icons-fluent/delete-24-regular';
 import mic24Regular from '@iconify/icons-fluent/mic-24-regular';
 import info24Regular from '@iconify/icons-fluent/info-24-regular';
+import tag24Regular from '@iconify/icons-fluent/tag-24-regular';
 import { parseFile, ICommonTagsResult } from 'music-metadata';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import AppDialog from './AppDialog';
+import TagLookupButton from './TagLookupButton';
+import type { LookupFill } from '../utils/lookupFill';
 import SongInfoDialog from './SongInfoDialog';
 import { useIpc } from '../state/ipc';
 import { QUERY_KEYS } from '../constants/queryKeys';
@@ -102,6 +105,9 @@ const ALBUM_FIELDS: FieldKey[] = [
 ];
 
 type Values = Record<FieldKey, string>;
+
+/** "01 Song.mp3" to "01 Song": what to search for when the file has no title. */
+const fileBase = (uri: string) => (uri.split(/[\\/]/).pop() ?? '').replace(/\.[^.]+$/, '');
 
 const EMPTY_VALUES: Values = {
   title: '',
@@ -253,9 +259,12 @@ function TagField({
 }
 
 export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEditorDialogProps) {
-  const { invokeEventToMainProcess } = useIpc();
+  const { invokeEventToMainProcess, sendEventToMainProcess } = useIpc();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  // Callers unmount this on close, so the exit plays before they're told.
+  const [closing, setClosing] = useState(false);
+  const close = useCallback(() => setClosing(true), []);
 
   const { data: libraryGenres } = useQuery({
     queryKey: [QUERY_KEYS.ALL_GENRES],
@@ -315,7 +324,7 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
       const metas = await Promise.all(tracks.map(t => parseFile(t.Uri).catch(() => null)));
       if (cancelled) return;
 
-      const parsed = metas.filter(m => m !== null) as NonNullable<(typeof metas)[number]>[];
+      const parsed = metas.filter(m => m !== null);
       if (!parsed.length) {
         setError('Could not read tags from these files.');
         setValues(EMPTY_VALUES);
@@ -519,15 +528,13 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
         return;
       }
       if (res.reindexed === false) {
-        setError(
-          'Tags were written, but the library is busy scanning — covers may look stale until it finishes.'
-        );
+        setError('Tags were written. The library was busy and will show them after its next scan.');
         setSaving(false);
         return;
       }
       await queryClient.invalidateQueries();
       setSaving(false);
-      onClose();
+      close();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setSaving(false);
@@ -545,7 +552,7 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
     selectedTracks,
     invokeEventToMainProcess,
     queryClient,
-    onClose,
+    close,
   ]);
 
   const busy = loading || saving;
@@ -575,19 +582,85 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
 
   const openStudio = useCallback(() => {
     if (!studioTrack) return;
-    onClose();
+    close();
     navigate(`/lyric-studio/${studioTrack.Id}`);
-  }, [studioTrack, onClose, navigate]);
+  }, [studioTrack, close, navigate]);
+
+  const oneTrack = mode === 'track' && selectedTracks.length === 1 ? selectedTracks[0] : null;
+
+  // Only what MusicBrainz has: a blank there must not wipe a value the file already has.
+  const fillFromLookup = useCallback(
+    (fill: LookupFill, coverPath: string | null) => {
+      for (const [k, v] of Object.entries(fill) as [keyof LookupFill, string][]) {
+        if (v.trim()) setField(k, v);
+      }
+      if (coverPath) {
+        setArtPath(coverPath);
+        setArtPreview(`file:///${coverPath.replace(/\\/g, '/')}`);
+      }
+    },
+    [setField]
+  );
+
+  // Tag Manager writes the files itself, so it takes library tracks this editor could save.
+  const lookupIds = useMemo(
+    () =>
+      selectedTracks
+        .filter(t => typeof t.Id === 'number' && isTaggable(t.Uri))
+        .map(t => t.Id as number),
+    [selectedTracks]
+  );
+  const lookupHint = isDirty
+    ? 'Save or cancel your tag edits first'
+    : !lookupIds.length
+      ? 'Select tracks in your library to open them in Tag Manager'
+      : 'Open in Tag Manager';
+
+  const openTagManager = useCallback(() => {
+    close();
+    sendEventToMainProcess('open-tag-manager', { trackIds: lookupIds });
+  }, [lookupIds, close, sendEventToMainProcess]);
 
   return (
     <AppDialog
-      open={open}
-      onClose={busy ? () => undefined : onClose}
+      open={open && !closing}
+      onClose={busy ? () => undefined : close}
+      onExited={onClose}
       title={mode === 'album' ? 'Edit Album Tags' : 'Edit Tags'}
       headerAction={
-        <IconButton onClick={onClose} size="small" disabled={busy}>
-          <Icon icon={dismiss24Regular} width={20} />
-        </IconButton>
+        <Stack direction="row" alignItems="center" spacing={0.5}>
+          {mode === 'track' && (
+            <TagLookupButton
+              trackId={typeof oneTrack?.Id === 'number' ? oneTrack.Id : null}
+              title={values.title.trim() || fileBase(oneTrack?.Uri ?? '')}
+              artist={values.artists}
+              disabled={busy || !oneTrack}
+              hint={
+                oneTrack
+                  ? 'Find this song on MusicBrainz and fill in its tags'
+                  : 'Select one track to look it up. For several, use Tag Manager.'
+              }
+              wantCover={
+                oneTrack ? !hasArt[tracks.indexOf(oneTrack)] && artPath === undefined : false
+              }
+              onFill={fillFromLookup}
+            />
+          )}
+          <Tooltip title={lookupHint}>
+            <span>
+              <IconButton
+                aria-label="Open in Tag Manager"
+                disabled={busy || isDirty || !lookupIds.length}
+                onClick={openTagManager}
+              >
+                <Icon icon={tag24Regular} width={22} />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <IconButton onClick={close} size="small" disabled={busy}>
+            <Icon icon={dismiss24Regular} width={20} />
+          </IconButton>
+        </Stack>
       }
       maxWidth="md"
       actions={
@@ -607,7 +680,7 @@ export default function TagEditorDialog({ open, onClose, mode, tracks }: TagEdit
               </span>
             </Tooltip>
           )}
-          <Button onClick={onClose} disabled={saving}>
+          <Button onClick={close} disabled={saving}>
             Cancel
           </Button>
           <Button

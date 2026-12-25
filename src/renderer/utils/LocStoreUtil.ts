@@ -6,21 +6,40 @@ import {
   ThemeSettings,
   PlaybackSettings,
   PlaybackRepeatMode,
+  Normalization,
   LibrarySettings,
   ViewSettings,
   FolderViewSettings,
   FolderViewKey,
   TitleBarStyle,
+  LrclibLookup,
   clampWindowScale,
   DEFAULT_CAST_VOLUME,
+  type LeftMenuSettings,
 } from '../../config/app_settings';
-import { AMETHYST, AppTheme, parseTheme } from '../../config/theme';
+import {
+  AMETHYST,
+  AppTheme,
+  BUILT_IN_THEMES,
+  isBuiltInTheme,
+  parseTheme,
+} from '../../config/theme';
 import {
   DEFAULT_SURROUND_SETTINGS,
   SURROUND_OUTPUT_ID,
   SurroundDevice,
   SurroundSettings,
 } from '../../config/surround';
+import {
+  DEFAULT_EQUALIZER_SETTINGS,
+  EQ_BANDS,
+  EqualizerSettings,
+  TEMPO_MAX,
+  TEMPO_MIN,
+} from '../../config/equalizer';
+import { parseTransitions, type TransitionSettings } from '../../config/transitions';
+import { volumeGain, volumePosition } from './deckMix';
+import type { SavedPosition } from './listenPoints';
 
 const QUEUE_STATE_KEY = 'queueState';
 const { ipcRenderer } = window.require('electron');
@@ -35,17 +54,8 @@ function readQueueState(): QueueState | null {
   }
 }
 
-function writeQueueState(state: QueueState | null): void {
-  if (state === null) {
-    localStorage.removeItem(QUEUE_STATE_KEY);
-  } else {
-    localStorage.setItem(QUEUE_STATE_KEY, JSON.stringify(state));
-  }
-}
-
-export function resetApp(): void {
-  ipcRenderer.sendSync('write-app-settings-sync', DEFAULT_APP_SETTINGS);
-  writeQueueState(null);
+function writeQueueState(state: QueueState): void {
+  localStorage.setItem(QUEUE_STATE_KEY, JSON.stringify(state));
 }
 
 export function getOnboardingComplete(): boolean {
@@ -60,14 +70,6 @@ export function getOnboardingComplete(): boolean {
 export function completeOnboarding(meta?: { skipped?: boolean }): void {
   try {
     ipcRenderer.sendSync('complete-onboarding', meta ?? {});
-  } catch {
-    /* ignore */
-  }
-}
-
-export function resetOnboarding(): void {
-  try {
-    ipcRenderer.sendSync('reset-onboarding');
   } catch {
     /* ignore */
   }
@@ -185,17 +187,23 @@ export function getPlaybackSettings(): PlaybackSettings {
   return getSettings().playback;
 }
 
-/** Volume for the current output device, or the shared one when perDeviceVolume is off. */
+/**
+ * Slider position for the current output device, or the shared one when perDeviceVolume is
+ * off. Saved as the linear gain in percent, as before the slider had a curve, so a saved
+ * volume plays as loud as it did and older builds still read it.
+ */
 export function getVolumeLevel(): number {
   const playback = getPlaybackSettings();
+  let saved = playback.volumeLevel;
   if (playback.perDeviceVolume) {
     const perDevice = playback.deviceVolumeLevels?.[playback.audioOutputDeviceId];
-    return typeof perDevice === 'number' ? perDevice : DEFAULT_APP_SETTINGS.playback.volumeLevel;
+    saved = typeof perDevice === 'number' ? perDevice : DEFAULT_APP_SETTINGS.playback.volumeLevel;
   }
-  return playback.volumeLevel;
+  return Math.round(volumePosition(saved / 100));
 }
 
-export function setVolumeLevel(val: number): void {
+export function setVolumeLevel(position: number): void {
+  const val = Math.round(volumeGain(position) * 1e6) / 1e4;
   const playback = getPlaybackSettings();
   if (playback.perDeviceVolume) {
     updateSettings({
@@ -260,6 +268,72 @@ export function setPauseOnAudioOutputChange(enabled: boolean): void {
   updateSettings({ playback: { ...getPlaybackSettings(), pauseOnAudioOutputChange: enabled } });
 }
 
+export function getAvoidRecentInShuffle(): boolean {
+  return getPlaybackSettings().avoidRecentInShuffle;
+}
+
+export function setAvoidRecentInShuffle(enabled: boolean): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), avoidRecentInShuffle: enabled } });
+}
+
+export function getSleepFadeOut(): boolean {
+  return getPlaybackSettings().sleepFadeOut;
+}
+
+export function setSleepFadeOut(enabled: boolean): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), sleepFadeOut: enabled } });
+}
+
+/** No detail; PlayBar re-reads transitions and normalisation. */
+export const PLAYBACK_MIX_EVENT = 'xt-playback-mix-change';
+
+export function getTransitionSettings(): TransitionSettings {
+  return parseTransitions(getPlaybackSettings().transitions);
+}
+
+export function setTransitionSettings(transitions: TransitionSettings): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), transitions } });
+  window.dispatchEvent(new Event(PLAYBACK_MIX_EVENT));
+}
+
+export function getNormalization(): Normalization {
+  const n = getPlaybackSettings().normalization;
+  return n === 'track' || n === 'album' || n === 'auto' ? n : 'off';
+}
+
+export function setNormalization(normalization: Normalization): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), normalization } });
+  window.dispatchEvent(new Event(PLAYBACK_MIX_EVENT));
+}
+
+const LOUDNESS_TARGETS: readonly number[] = [-18, -16, -14];
+
+export function getLoudnessTarget(): number {
+  const t = getPlaybackSettings().loudnessTarget;
+  return LOUDNESS_TARGETS.includes(t) ? t : DEFAULT_APP_SETTINGS.playback.loudnessTarget;
+}
+
+export function setLoudnessTarget(loudnessTarget: number): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), loudnessTarget } });
+  window.dispatchEvent(new Event(PLAYBACK_MIX_EVENT));
+}
+
+// Nothing above 0: with no peak known, a boost could clip.
+export const UNTAGGED_GAIN_RANGE = { min: -15, max: 0, step: 1 };
+
+export function getUntaggedGain(): number {
+  const v = getPlaybackSettings().untaggedGainDb;
+  if (typeof v !== 'number' || !Number.isFinite(v)) {
+    return DEFAULT_APP_SETTINGS.playback.untaggedGainDb;
+  }
+  return Math.min(UNTAGGED_GAIN_RANGE.max, Math.max(UNTAGGED_GAIN_RANGE.min, v));
+}
+
+export function setUntaggedGain(untaggedGainDb: number): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), untaggedGainDb } });
+  window.dispatchEvent(new Event(PLAYBACK_MIX_EVENT));
+}
+
 export const AUDIO_OUTPUT_DEVICE_EVENT = 'xt-audio-output-device-change';
 
 export const CAST_STOP_EVENT = 'xt-cast-stop';
@@ -291,6 +365,43 @@ export interface ScratchDetail {
   fraction?: number;
   /** On 'release': the arm was set down on the record (start) or lifted clear of it (stop). */
   play?: boolean;
+}
+
+/** detail: EqualizerSettings. Fired live while a slider drags; saved only by setEqualizerSettings. */
+export const EQUALIZER_EVENT = 'xt-equalizer-change';
+
+export function getEqualizerSettings(): EqualizerSettings {
+  const eq = getPlaybackSettings().equalizer;
+  // Spread over the defaults so settings saved before bass existed still load.
+  return Array.isArray(eq?.gains) && eq.gains.length === EQ_BANDS.length
+    ? { ...DEFAULT_EQUALIZER_SETTINGS, ...eq }
+    : DEFAULT_EQUALIZER_SETTINGS;
+}
+
+export function previewEqualizer(equalizer: EqualizerSettings): void {
+  window.dispatchEvent(new CustomEvent(EQUALIZER_EVENT, { detail: equalizer }));
+}
+
+export function setEqualizerSettings(equalizer: EqualizerSettings): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), equalizer } });
+  previewEqualizer(equalizer);
+}
+
+/** detail: playback rate. Fired live while the slider drags; saved only by setTempo. */
+export const TEMPO_EVENT = 'xt-tempo-change';
+
+export function getTempo(): number {
+  const t = getPlaybackSettings().tempo;
+  return typeof t === 'number' && t >= TEMPO_MIN && t <= TEMPO_MAX ? t : 1;
+}
+
+export function previewTempo(tempo: number): void {
+  window.dispatchEvent(new CustomEvent(TEMPO_EVENT, { detail: tempo }));
+}
+
+export function setTempo(tempo: number): void {
+  updateSettings({ playback: { ...getPlaybackSettings(), tempo } });
+  previewTempo(tempo);
 }
 
 export function getAudioOutputDeviceId(): string {
@@ -380,6 +491,15 @@ export function setMultiArtistExceptions(exceptions: string[]): void {
   setLibrarySettings({ multiArtistExceptions: exceptions });
 }
 
+export function getWatchFolders(): boolean {
+  return getLibrarySettings().watchFolders;
+}
+
+export function setWatchFolders(enabled: boolean): void {
+  setLibrarySettings({ watchFolders: enabled });
+  ipcRenderer.send('sync-folder-watch');
+}
+
 export function setQueueState(
   queue: unknown[],
   queueIndex: number,
@@ -391,6 +511,21 @@ export function setQueueState(
 
 export function getQueueState(): QueueState | null {
   return readQueueState();
+}
+
+const POSITION_KEY = 'playbackPosition';
+
+export function getSavedPosition(): SavedPosition | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(POSITION_KEY) ?? 'null');
+    return v && typeof v.uri === 'string' && Number.isFinite(v.at) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setSavedPosition(pos: SavedPosition): void {
+  localStorage.setItem(POSITION_KEY, JSON.stringify(pos));
 }
 
 export function getOverlayEnabled(): boolean {
@@ -409,6 +544,61 @@ export function setStartInVinylMode(enabled: boolean): void {
   updateSettings({ startInVinylMode: enabled });
 }
 
+export function getRememberWindow(): boolean {
+  return getSettings().rememberWindow;
+}
+
+export function setRememberWindow(enabled: boolean): void {
+  updateSettings({ rememberWindow: enabled });
+}
+
+export const LEFT_MENU_EVENT = 'xt-left-menu-change';
+
+const stringIds = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+
+export function getLeftMenu(): LeftMenuSettings {
+  const v = getSettings().leftMenu;
+  if (!v) return DEFAULT_APP_SETTINGS.leftMenu;
+  return { order: stringIds(v.order), hidden: stringIds(v.hidden) };
+}
+
+export function setLeftMenu(leftMenu: LeftMenuSettings): void {
+  updateSettings({ leftMenu });
+  window.dispatchEvent(new Event(LEFT_MENU_EVENT));
+}
+
+export function getCloseToTray(): boolean {
+  return getSettings().closeToTray === true;
+}
+
+export function setCloseToTray(enabled: boolean): void {
+  updateSettings({ closeToTray: enabled });
+}
+
+/** Main sends this when the tray menu flips Close to tray. */
+export function onCloseToTrayChange(listener: (enabled: boolean) => void): () => void {
+  const handler = (_e: unknown, enabled: unknown) => listener(enabled === true);
+  ipcRenderer.on('close-to-tray', handler);
+  return () => ipcRenderer.removeListener('close-to-tray', handler);
+}
+
+export function getQueueShowPlayed(): boolean {
+  return getSettings().queueShowPlayed;
+}
+
+export function setQueueShowPlayed(enabled: boolean): void {
+  updateSettings({ queueShowPlayed: enabled });
+}
+
+export function getShowTotalTime(): boolean {
+  return getSettings().showTotalTime;
+}
+
+export function setShowTotalTime(enabled: boolean): void {
+  updateSettings({ showTotalTime: enabled });
+}
+
 export function getDiscordEnabled(): boolean {
   return getSettings().discordPresenceEnabled;
 }
@@ -423,6 +613,97 @@ export function getArtistImageFetchingEnabled(): boolean {
 
 export function setArtistImageFetchingEnabled(enabled: boolean): void {
   updateSettings({ artistImageFetchingEnabled: enabled });
+}
+
+export function getLrclibLookup(): LrclibLookup {
+  return getSettings().lrclibLookup;
+}
+
+export function setLrclibLookup(value: LrclibLookup): void {
+  updateSettings({ lrclibLookup: value });
+}
+
+export function getMusicBrainzLookup(): boolean {
+  return getSettings().musicBrainzLookup;
+}
+
+export function setMusicBrainzLookup(enabled: boolean): void {
+  updateSettings({ musicBrainzLookup: enabled });
+}
+
+export function getCoverArtLookup(): boolean {
+  return getSettings().coverArtLookup;
+}
+
+export function setCoverArtLookup(enabled: boolean): void {
+  updateSettings({ coverArtLookup: enabled });
+}
+
+export function getTagManagerWrites(): { moreTags: boolean; musicBrainzIds: boolean } {
+  const s = getSettings();
+  return { moreTags: s.tagManagerMoreTags, musicBrainzIds: s.tagManagerMusicBrainzIds };
+}
+
+export function setTagManagerWrites(
+  update: Partial<Pick<AppSettings, 'tagManagerMoreTags' | 'tagManagerMusicBrainzIds'>>
+): void {
+  updateSettings(update);
+}
+
+export function getMoodAnalysisEnabled(): boolean {
+  return getSettings().moodAnalysisEnabled;
+}
+
+export function setMoodAnalysisEnabled(enabled: boolean): void {
+  updateSettings({ moodAnalysisEnabled: enabled });
+}
+
+export function getMoodUseLyrics(): boolean {
+  return getSettings().moodUseLyrics;
+}
+
+export function setMoodUseLyrics(enabled: boolean): void {
+  updateSettings({ moodUseLyrics: enabled });
+}
+
+export function getMoodMultiThread(): boolean {
+  return getSettings().moodMultiThread;
+}
+
+export function setMoodMultiThread(enabled: boolean): void {
+  updateSettings({ moodMultiThread: enabled });
+}
+
+export function getSmartRecommendationsEnabled(): boolean {
+  return getSettings().smartRecommendationsEnabled;
+}
+
+export function setSmartRecommendationsEnabled(enabled: boolean): void {
+  updateSettings({ smartRecommendationsEnabled: enabled });
+}
+
+export function getSmartShuffleEnabled(): boolean {
+  return getSettings().smartShuffleEnabled;
+}
+
+export function setSmartShuffleEnabled(enabled: boolean): void {
+  updateSettings({ smartShuffleEnabled: enabled });
+}
+
+export function getPlaybackHistoryEnabled(): boolean {
+  return getSettings().playbackHistoryEnabled;
+}
+
+export function setPlaybackHistoryEnabled(enabled: boolean): void {
+  updateSettings({ playbackHistoryEnabled: enabled });
+}
+
+export function getPlaybackHistoryDays(): number {
+  return getSettings().playbackHistoryDays;
+}
+
+export function setPlaybackHistoryDays(days: number): void {
+  updateSettings({ playbackHistoryDays: days });
 }
 
 export function getStreamHistoryDays(): number {
@@ -459,6 +740,22 @@ export function setAlwaysShowScrollbar(enabled: boolean): boolean {
   return setThemeSettings({ alwaysShowScrollbar: enabled }).alwaysShowScrollbar;
 }
 
+export function getDisableAnimations(): boolean {
+  return getSettings().theme.disableAnimations;
+}
+
+export function setDisableAnimations(enabled: boolean): boolean {
+  return setThemeSettings({ disableAnimations: enabled }).disableAnimations;
+}
+
+export function getRippleEffect(): boolean {
+  return getSettings().theme.rippleEffect;
+}
+
+export function setRippleEffect(enabled: boolean): boolean {
+  return setThemeSettings({ rippleEffect: enabled }).rippleEffect;
+}
+
 export function getTitleBarStyle(): TitleBarStyle {
   return getSettings().theme.titleBarStyle;
 }
@@ -477,9 +774,12 @@ export function getAllThemes(): AppTheme[] {
   const stored = getSettings().theme.customThemes;
   const valid = (Array.isArray(stored) ? stored : []).flatMap(raw => {
     const parsed = parseTheme(raw);
-    return 'theme' in parsed && parsed.theme.name !== AMETHYST.name ? [parsed.theme] : [];
+    if (!('theme' in parsed)) return [];
+    // Named before a built-in took the name: rename it rather than hide it.
+    const { theme } = parsed;
+    return [isBuiltInTheme(theme.name) ? { ...theme, name: `${theme.name} (custom)` } : theme];
   });
-  return [AMETHYST, ...valid];
+  return [...BUILT_IN_THEMES, ...valid];
 }
 
 export function getActiveTheme(): AppTheme {
@@ -494,13 +794,13 @@ export function setActiveTheme(name: string): AppTheme {
 
 /** Upsert by name, so editing a theme replaces it rather than piling up duplicates. */
 export function saveCustomTheme(theme: AppTheme): AppTheme[] {
-  const others = getAllThemes().filter(t => t !== AMETHYST && t.name !== theme.name);
+  const others = getAllThemes().filter(t => !isBuiltInTheme(t.name) && t.name !== theme.name);
   setThemeSettings({ customThemes: [...others, theme] });
   return getAllThemes();
 }
 
 export function deleteCustomTheme(name: string): AppTheme[] {
-  const others = getAllThemes().filter(t => t !== AMETHYST && t.name !== name);
+  const others = getAllThemes().filter(t => !isBuiltInTheme(t.name) && t.name !== name);
   setThemeSettings({ customThemes: others });
   if (getSettings().theme.activeTheme === name) setActiveTheme(AMETHYST.name);
   return getAllThemes();

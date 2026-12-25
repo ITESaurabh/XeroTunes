@@ -1,4 +1,4 @@
-export const formatTime = (time: number): string => {
+export const formatTime = (time: number | undefined): string => {
   if (time && !isNaN(time)) {
     const minutes = Math.floor(time / 60);
     const formatMinutes = minutes < 10 ? `0${minutes}` : `${minutes}`;
@@ -16,9 +16,8 @@ export function debounce<T extends (...args: any[]) => void>(
 ): (...args: Parameters<T>) => void {
   let debounceTimer: ReturnType<typeof setTimeout>;
   return function (this: unknown, ...args: Parameters<T>) {
-    const context = this as unknown;
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => func.apply(context, args), delay);
+    debounceTimer = setTimeout(() => func.apply(this, args), delay);
   };
 }
 
@@ -27,3 +26,16 @@ export const toMediaSrc = (uriOrPath: string): string =>
   /^[a-z][a-z0-9+.-]*:\/\//i.test(uriOrPath)
     ? uriOrPath
     : `file:///${uriOrPath.replace(/\\/g, '/').replace(/^\/+/, '')}`;
+
+/** Dedupes by album, not path: art is also saved per track, so one album can have several paths. */
+export function pickCovers(songs: readonly Record<string, unknown>[], max: number): string[] {
+  const byAlbum = new Map<unknown, string>();
+  for (const s of songs) {
+    if (byAlbum.size === max) break;
+    const art = s.AlbumArt;
+    if (typeof art !== 'string' || !art) continue;
+    const key = s.AlbumId ?? art;
+    if (!byAlbum.has(key)) byAlbum.set(key, art);
+  }
+  return [...byAlbum.values()];
+}

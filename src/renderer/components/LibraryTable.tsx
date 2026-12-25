@@ -11,9 +11,9 @@ import { createPortal } from 'react-dom';
 import LibraryToolbar from './LibraryToolbar';
 import FloatingScrollbar, { SCROLLBAR_RAIL } from './FloatingScrollbar';
 import { TABLE_ACTIONS_SLOT_ID } from './PageToolbar';
+import { fuzzyFilter } from '../../config/fuzzyMatch';
 import {
   matchesFilter,
-  matchesSearch,
   nextSort,
   opNeedsValue,
   sortRows,
@@ -87,17 +87,9 @@ export function useLibraryTable<T>(rows: T[], columns: TableColumn<T>[], initial
         out = out.filter(row => matchesFilter(cellText(col, row), filter.op, filter.value));
       }
     }
-    if (search.trim()) {
-      // ponytail: rebuilds every cell's text per keystroke; memoise a per-row
-      // search index if a very large library starts to feel laggy.
-      out = out.filter(row =>
-        matchesSearch(
-          columns.map(col => cellText(col, row)),
-          search
-        )
-      );
-    }
-    return out;
+    // ponytail: rebuilds every cell's text per keystroke; memoise a per-row
+    // search index if a very large library starts to feel laggy.
+    return fuzzyFilter(out, search, row => columns.map(col => cellText(col, row)).join(' '));
   }, [rows, columns, filter, search]);
 
   const sorted = useMemo(() => {
@@ -159,6 +151,8 @@ export interface LibraryTableProps<T> {
   view: TableView;
   rowHeight?: number;
   isRowActive?: (_row: T) => boolean;
+  /** Dims a row that can't be played. */
+  isRowMuted?: (_row: T) => boolean;
   onRowClick?: (_row: T, _index: number) => void;
   /** Hover, so a row can warm its query before the click lands. */
   onRowHover?: (_row: T, _index: number) => void;
@@ -173,8 +167,8 @@ export interface LibraryTableProps<T> {
   onNavigate?: (_path: string) => void;
 }
 
-/** Hoisted: a fresh sx object per render is pure churn for the grid. */
-const GRID_SX: SxProps<Theme> = {
+/** Hoisted: a fresh sx object per render is pure churn for the grid. Tag Manager's review uses it too. */
+export const GRID_SX: SxProps<Theme> = {
   border: 0,
   fontSize: '0.875rem',
   // The grid draws its own 1px row rules; the library lists band with
@@ -221,6 +215,9 @@ const GRID_SX: SxProps<Theme> = {
   '& .xt-row--active, & .xt-row--active:hover': {
     bgcolor: theme => theme.palette.surfaces.selection,
   },
+  '& .xt-row--muted': { cursor: 'default' },
+  // The cells, not the row, so the striping stays even.
+  '& .xt-row--muted .MuiDataGrid-cell': { opacity: 0.5 },
   '& .MuiDataGrid-row.Mui-selected, & .MuiDataGrid-row.Mui-selected:hover': {
     bgcolor: theme => theme.palette.surfaces.selection,
   },
@@ -244,6 +241,7 @@ export default function LibraryTable<T>({
   view,
   rowHeight = 43,
   isRowActive,
+  isRowMuted,
   onRowClick,
   onRowHover,
   onRowContextMenu,
@@ -450,7 +448,16 @@ export default function LibraryTable<T>({
   return (
     <>
       {actionsSlot ? createPortal(toolbar, actionsSlot) : null}
-      <Box ref={hostRef} sx={{ flex: 1, minHeight: 0, pr: `${SCROLLBAR_RAIL}px` }}>
+      {/* The rail sits in the page's side padding, so the table's margins match on both sides. */}
+      <Box
+        ref={hostRef}
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          pr: `${SCROLLBAR_RAIL}px`,
+          mr: `-${SCROLLBAR_RAIL}px`,
+        }}
+      >
         {scrollerFound && (
           <FloatingScrollbar targetRef={scrollerRef} hostRef={hostRef} outside />
         )}
@@ -463,7 +470,7 @@ export default function LibraryTable<T>({
           rowHeight={rowHeight}
           columnHeaderHeight={40}
           columnVisibilityModel={visibility}
-          onColumnVisibilityModelChange={model => setVisibility(model as Record<string, boolean>)}
+          onColumnVisibilityModelChange={model => setVisibility(model)}
           sortingMode="server"
           sortModel={sortModel}
           onSortModelChange={model => {
@@ -498,6 +505,7 @@ export default function LibraryTable<T>({
             [
               params.indexRelativeToCurrentPage % 2 !== 0 ? 'xt-row--striped' : '',
               isRowActive?.(params.row as T) ? 'xt-row--active' : '',
+              isRowMuted?.(params.row as T) ? 'xt-row--muted' : '',
             ]
               .filter(Boolean)
               .join(' ')

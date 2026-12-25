@@ -14,6 +14,7 @@ import { useScrollHidePlayerBar } from '../utils/useScrollHidePlayerBar';
 import FloatingScrollbar from '../components/FloatingScrollbar';
 import { useScrollRestoration } from '../utils/useScrollRestoration';
 import { DEFAULT_AA } from '../../config/constants';
+import { coverRadius } from '../styles/listSx';
 
 export interface Album {
   Id: number;
@@ -26,7 +27,6 @@ export interface Album {
 
 const CARD_MIN_WIDTH = 148;
 const GAP = 14;
-const PADDING = 16;
 const TEXT_AREA_HEIGHT = 56;
 
 // AutoSizer already gives the inner content width (Box padding is excluded),
@@ -68,7 +68,8 @@ const AlbumCard: React.FC<AlbumCardProps> = React.memo(({ album, width, onClick 
       onMouseLeave={handleMouseLeave}
       sx={{
         width,
-        borderRadius: 0.5,
+        // The cover fills the card's top, so the card's corners are the cover's.
+        borderRadius: `${coverRadius(theme)}px`,
         overflow: 'hidden',
         position: 'relative',
         backgroundColor: theme.palette.background.default,
@@ -95,7 +96,7 @@ const AlbumCard: React.FC<AlbumCardProps> = React.memo(({ album, width, onClick 
           width: artSize,
           height: artSize,
           position: 'relative',
-          borderRadius: 0.5,
+          borderRadius: `${coverRadius(theme)}px`,
           overflow: 'hidden',
           backgroundColor: 'surfaces.artFrom',
           flexShrink: 0,
@@ -163,11 +164,7 @@ Cell.displayName = 'Cell';
 
 const ScrollContainer = React.forwardRef<HTMLDivElement, React.HTMLProps<HTMLDivElement>>(
   ({ style, ...rest }, ref) => (
-    <div
-      {...rest}
-      ref={ref}
-      style={{ ...style, overflowY: 'auto', overflowX: 'hidden' }}
-    />
+    <div {...rest} ref={ref} style={{ ...style, overflowY: 'auto', overflowX: 'hidden' }} />
   )
 );
 ScrollContainer.displayName = 'ScrollContainer';
@@ -263,7 +260,15 @@ const Albums: React.FC = () => {
     >
       <PageToolbar title={`Albums (${albums.length})`} />
 
-      <Box sx={{ flex: 1, minHeight: 0, px: `${PADDING}px` }}>
+      {/* The table pages' insets, less the last column's trailing GAP on the right. */}
+      <Box
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          pl: { xs: 2, sm: 3 },
+          pr: { xs: `${16 - GAP}px`, sm: `${24 - GAP}px` },
+        }}
+      >
         <FloatingScrollbar targetRef={scrollerRef} />
         <AutoSizer onResize={handleResize}>
           {({ height, width }: { height: number; width: number }) => {

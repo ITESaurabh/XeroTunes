@@ -85,10 +85,10 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ github.ref_name }}" == *-* ]]; then
-            echo "script=publish" >> "$GITHUB_OUTPUT"
+            echo "script=release" >> "$GITHUB_OUTPUT"
             echo "app_env=beta" >> "$GITHUB_OUTPUT"
           else
-            echo "script=publish:prod" >> "$GITHUB_OUTPUT"
+            echo "script=release:prod" >> "$GITHUB_OUTPUT"
             echo "app_env=stable" >> "$GITHUB_OUTPUT"
           fi
 
@@ -124,17 +124,153 @@ jobs:
           LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
           LIBREFM_API_KEY: ${{ secrets.LIBREFM_API_KEY }}
           LIBREFM_API_SECRET: ${{ secrets.LIBREFM_API_SECRET }}
+          LRCLIB_APP_ID: ${{ secrets.LRCLIB_APP_ID }}
+          ACOUSTID_APP_KEY: ${{ secrets.ACOUSTID_APP_KEY }}
 
-      - name: Report glibc floor
-        if: runner.os == 'Linux'
+      # The OS floor is enforced by forge.config.ts's postPackage hook; see the Publish log.
+
+  # apt and dnf repos and the AUR package for this release; see RELEASING.md.
+  linux-repos:
+    needs: release
+    environment: ${{ contains(github.ref_name, '-') && 'beta' || 'production' }}
+    runs-on: ubuntu-latest
+    # Beta and stable runs push to the same Pages branch.
+    concurrency: linux-repos
+    env:
+      CHANNEL: ${{ contains(github.ref_name, '-') && 'beta' || 'stable' }}
+      PACKAGES_REPO: ITESaurabh/xerotunes-packages
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install repo tools
+        run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c rpm
+
+      # GitHub renamed the assets (~ became .); the indexes must use those names.
+      - name: Download this release's Linux packages
+        run: gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p '*.deb' -p '*.rpm' -D pkgs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Import Linux repo signing key
+        run: scripts/linux/import-key.sh
+        env:
+          KEY: ${{ secrets.LINUX_REPO_GPG_KEY }}
+          PASSPHRASE: ${{ secrets.LINUX_REPO_GPG_PASSPHRASE }}
+
+      # Signed here, not in the build, so the key never meets npm code. Replaced
+      # on the release before the dnf index that names it goes up.
+      - name: Sign the .rpm and replace the release's copy
         run: |
-          BIN=$(find out -name better_sqlite3.node | head -1)
-          objdump -T "$BIN" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
-          objdump -T "$BIN" | grep -o 'GLIBCXX_[0-9.]*' | sort -uV || echo "GLIBCXX: none"
+          rpmsign --addsign pkgs/*.rpm
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber pkgs/*.rpm
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build indexes
+        run: scripts/linux/repo.sh "$CHANNEL" "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" pkgs repo
+
+      # .deb first, index last: a run that fails midway leaves the old index working.
+      - name: Publish apt repo
+        env:
+          GH_TOKEN: ${{ secrets.PACKAGES_REPO_TOKEN }}
+        run: |
+          gh release view "$CHANNEL" -R "$PACKAGES_REPO" > /dev/null 2>&1 ||
+            gh release create "$CHANNEL" -R "$PACKAGES_REPO" \
+              --title "XeroTunes $CHANNEL apt repository" --notes "Written by the XeroTunes release workflow."
+          deb=$(basename repo/apt/*.deb)
+          gh release upload "$CHANNEL" -R "$PACKAGES_REPO" --clobber "repo/apt/$deb"
+          gh release upload "$CHANNEL" -R "$PACKAGES_REPO" --clobber repo/apt/{Packages,Packages.gz,Release,Release.gpg,InRelease}
+          gh release view "$CHANNEL" -R "$PACKAGES_REPO" --json assets -q '.assets[].name | select(endswith(".deb"))' |
+            { grep -vxF "$deb" || true; } | xargs -r -n1 gh release delete-asset "$CHANNEL" -R "$PACKAGES_REPO" -y
+
+      - name: Publish dnf repo
+        env:
+          GH_TOKEN: ${{ secrets.PACKAGES_REPO_TOKEN }}
+        run: |
+          git clone --depth 1 "https://x-access-token:$GH_TOKEN@github.com/$PACKAGES_REPO.git" pages
+          rm -rf "pages/rpm/$CHANNEL"
+          mkdir -p "pages/rpm/$CHANNEL"
+          cp -r repo/rpm/repodata "pages/rpm/$CHANNEL/"
+          cp scripts/linux/key.asc pages/key.asc
+          touch pages/.nojekyll
+          cd pages
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -m "$CHANNEL: $GITHUB_REF_NAME"
+          git push
+
+      # AUR on hold (RELEASING.md): adding the AUR_SSH_KEY secret switches both
+      # steps on. Only whether it's set is exposed, never the value.
+      - name: Check for an AUR key
+        id: aur
+        run: echo "enabled=${{ secrets.AUR_SSH_KEY != '' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build AUR package
+        if: steps.aur.outputs.enabled == 'true'
+        run: docker run --rm -v "$PWD:/w" -w /w archlinux:base-devel scripts/linux/aur.sh "$GITHUB_REF_NAME" pkgs/*.deb aur
+
+      - name: Push AUR package
+        if: steps.aur.outputs.enabled == 'true'
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          # Pinned: SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4, as listed on aur.archlinux.org.
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur"
+          pkg=$(sed -n 's/^pkgbase = //p' aur/.SRCINFO)
+          git clone "ssh://aur@aur.archlinux.org/$pkg.git" aur-repo
+          cp aur/PKGBUILD aur/.SRCINFO aur-repo/
+          cd aur-repo
+          git add PKGBUILD .SRCINFO
+          # A re-run of the same tag has nothing new to commit.
+          git diff --cached --quiet ||
+            git -c user.name=ITESaurabh -c user.email=itesaurabh@yahoo.com commit -m "Update to $GITHUB_REF_NAME"
+          git push origin HEAD:master
+
+  # The in-app updater only offers releases with this file (so never one with a
+  # failed build) and skips systems below its floor; Squirrel ignores floors.
+  os-floor:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Before os-floor.json, so the app never offers a release that has no notes yet.
+      - name: Set release notes from CHANGELOG.md
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          # Accepts the tag's `v` in the heading too: 0.80 to 0.90 shipped that way and got no notes.
+          awk -v head="## [$VERSION]" -v vhead="## [v$VERSION]" \
+            'index($0, head) == 1 || index($0, vhead) == 1 { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > notes.md
+          if grep -q '[^[:space:]]' notes.md; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          else
+            echo "::warning::CHANGELOG.md has no '## [$VERSION]' section; the release has no notes."
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attach os-floor.json to the release
+        run: |
+          node -e "import('./src/config/osFloor.ts').then(m => process.stdout.write(JSON.stringify(m.OS_FLOOR)))" > os-floor.json
+          cat os-floor.json
+          gh release upload "$GITHUB_REF_NAME" os-floor.json --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Rebuild the site so its download links pick up the new release assets.
   netlify:
-    needs: release
+    # After linux-repos, which swaps in the signed .rpm: a site build during
+    # the swap misses it. Still runs when linux-repos fails.
+    needs: [release, linux-repos]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     # The hook is an environment secret like the rest, so this job has to
     # select an environment too -- without one it resolves to an empty string
     # and curl fails with a malformed-URL error.

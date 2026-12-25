@@ -1,6 +1,8 @@
 import {
   app,
+  autoUpdater,
   BrowserWindow,
+  type BrowserWindowConstructorOptions,
   dialog,
   ipcMain,
   nativeTheme,
@@ -43,10 +45,14 @@ import {
   CastLoadPayload,
 } from '../modules/Cast';
 import { startStreamMeta, stopStreamMeta, StreamMetadata } from '../modules/StreamMeta';
+import { initSignInProtection } from '../modules/SignInProtection';
+import { guardClose } from './closeGuard';
+import { createTray, refreshTray, removeTray, setTrayNowPlaying } from './tray';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db: any = dbModule;
 
 type ScrobblePayload = ScrobbleTrack & { trackId?: number };
+type ArtRow = { Id: number; Uri: string; AlbumId: number | null };
 import path from 'path';
 import fs from 'fs';
 import {
@@ -64,18 +70,37 @@ import {
   clampWindowScale,
 } from '../../config/app_settings';
 import { registerArtistIpc } from '../ipc/artists';
+import { registerMoodIpc, resetRecommendationData } from '../ipc/mood';
+import { registerBackupIpc } from './backup';
 import { registerSourceIpc } from '../ipc/sources';
-import { schemeRoot } from '../sources/registry';
-import { cancelSync, installSourceAuth, isSyncing, syncAllSources } from '../sources/sync';
+import { registerPowerIpc } from '../ipc/power';
+import { openHelp } from '../ipc/help';
+import { registerHistoryIpc } from '../ipc/history';
+import { registerLyricsIpc } from '../ipc/lyrics';
+import { registerTagLookupIpc } from '../ipc/tagLookup';
+import { isPrivate } from '../modules/privateMode';
+import { schemeRoot, withoutAnyCredentials } from '../sources/registry';
+import {
+  cancelSync,
+  installSourceAuth,
+  isSyncing,
+  stripStoredLogins,
+  syncAllSources,
+  withSourceLogin,
+} from '../sources/sync';
 import { TRACK_ARTIST_NAMES, albumArtistNames } from '../db/fragments';
 import { cleanupOrphans } from '../db/cleanup';
-import { ScanMode, REPO_URL, isTaggable } from '../../config/constants';
+import { ScanMode, REPO_URL, isTaggable, MOST_PLAYED_MIN_PLAYS } from '../../config/constants';
 import { CHANNEL, IDENTITY } from '../../config/channel';
-import { isUnderAnyRoot } from './libraryRules';
+import { compareVersions } from '../modules/updateCheck';
+import { isUnderAnyRoot, SUPPORTED_EXTENSIONS } from './libraryRules';
+import { watchFolders } from './folderWatch';
 import { buildTrackIndex, matchFavourite } from './favouriteMatch';
+import { sameSongGroups } from './duplicateGroups';
 import { parsePlaylistFile, writePlaylistFile } from './playlistFormats';
 import { writeTags, TagFields } from './tagWriter';
-// eslint-disable-next-line import/no-unresolved -- ESM-only package; same gap ipc.tsx already has
+import type { TmWriteJob } from '../ipc/tagManager';
+import { capCover, capStoredCovers, imageSize } from './coverArt';
 import { parseFile as parseAudioFile } from 'music-metadata';
 import os from 'os';
 
@@ -135,6 +160,35 @@ function writeSettingsFile(settings: AppSettings) {
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
 }
 
+// Not in settings.json, which a backup carries to computers with other screens.
+const WINDOW_STATE_FILE = path.join(APP_CONF_FOLDER, 'window-state.json');
+
+/** Falls back to the primary screen, windowed, when the setting is off or that screen is gone. */
+export function lastWindowPlacement(): { workArea: Electron.Rectangle; maximized: boolean } {
+  const fallback = { workArea: screen.getPrimaryDisplay().workArea, maximized: false };
+  if (!readSettingsFile().rememberWindow) return fallback;
+  try {
+    const saved = JSON.parse(fs.readFileSync(WINDOW_STATE_FILE, 'utf8'));
+    const display = screen.getAllDisplays().find(d => d.id === saved.displayId);
+    return display ? { workArea: display.workArea, maximized: saved.maximized === true } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveWindowPlacement(win: BrowserWindow) {
+  if (win.isDestroyed() || !readSettingsFile().rememberWindow) return;
+  const state = {
+    displayId: screen.getDisplayMatching(win.getNormalBounds()).id,
+    maximized: win.isMaximized(),
+  };
+  try {
+    fs.writeFileSync(WINDOW_STATE_FILE, JSON.stringify(state));
+  } catch (err) {
+    console.warn('Failed to save window placement:', err);
+  }
+}
+
 const rmPath = (target: string) => fs.rmSync(target, { recursive: true, force: true });
 
 // Emptied in place rather than deleted: the connection stays open and valid, and
@@ -160,19 +214,26 @@ const emptyDir = (dir: string) => {
   fs.mkdirSync(dir, { recursive: true });
 };
 
+// Local rows only: a server track's Uri is a URL, never under a folder, and its
+// sync owns it. With no folders left this empties the local library.
 function dropTracksOutsideFolders(): number {
   const roots = (db.prepare('SELECT Uri FROM MusicFolder').all() as { Uri: string }[]).map(
     r => r.Uri
   );
-  const tracks = db.prepare('SELECT Id, Uri FROM Track').all() as { Id: number; Uri: string }[];
+  const tracks = db.prepare('SELECT Id, Uri FROM Track WHERE SourceId IS NULL').all() as {
+    Id: number;
+    Uri: string;
+  }[];
   const del = db.prepare('DELETE FROM Track WHERE Id = ?');
 
   let removed = 0;
-  for (const track of tracks) {
-    if (isUnderAnyRoot(track.Uri, roots)) continue;
-    del.run(track.Id);
-    removed++;
-  }
+  db.transaction(() => {
+    for (const track of tracks) {
+      if (isUnderAnyRoot(track.Uri, roots)) continue;
+      del.run(track.Id);
+      removed++;
+    }
+  })();
   if (removed > 0) cleanupOrphans(db, { ALBUM_ART_DIR, ARTIST_ART_DIR });
   return removed;
 }
@@ -181,12 +242,14 @@ function dropTracksOutsideFolders(): number {
 // Favourites are stored by TrackId, which a wipe or a fresh install invalidates.
 // Both the .xtfav export and the reset stash below carry file hash + filename
 // instead: the sha1 covers the whole file, so it survives a rename but not a tag
-// edit — the filename catches the tracks whose tags changed.
+// edit; the filename catches the tracks whose tags changed.
 
 const PENDING_FAVOURITES_FILE = path.join(APP_CONF_FOLDER, 'pending_favourites.xtfav');
 const FAVOURITES_FILE_VERSION = 1;
 
 export interface FavouriteEntry {
+  /** Absent in files exported before it was added. */
+  uri?: string;
   hash: string | null;
   file: string;
   title: string;
@@ -210,6 +273,7 @@ function snapshotFavourites(): FavouriteEntry[] {
     AddedAt: number | null;
   }>;
   return rows.map(row => ({
+    uri: row.Uri || undefined,
     hash: row.FileHash || null,
     file: path.basename(row.Uri || ''),
     title: row.Title || '',
@@ -259,6 +323,26 @@ function readFavouritesFile(filePath: string): FavouriteEntry[] {
   return parsed.tracks as FavouriteEntry[];
 }
 
+// Misses (tracks not scanned yet) wait in the pending file for the next scan.
+function restoreFavouritesFromBackup(entries: FavouriteEntry[]) {
+  const result = restoreFavourites(entries);
+  if (result.failed.length) {
+    let pending: FavouriteEntry[] = [];
+    try {
+      if (fs.existsSync(PENDING_FAVOURITES_FILE)) {
+        pending = readFavouritesFile(PENDING_FAVOURITES_FILE);
+      }
+    } catch {
+      /* unreadable: the backup's entries replace it */
+    }
+    fs.writeFileSync(
+      PENDING_FAVOURITES_FILE,
+      JSON.stringify(favouritesFileBody([...pending, ...result.failed]), null, 2)
+    );
+  }
+  return result;
+}
+
 // Wiping the database throws the TrackIds away, so stash the favourites first and
 // re-attach them once a scan has repopulated the library. Entries that still have
 // no match stay in the file, so adding the rest of the folders later picks them up.
@@ -299,7 +383,13 @@ function restorePendingFavourites(): number {
 // runs after 'database' so selecting both drops the stash the wipe just made.
 const RESET_ACTIONS: Array<[Exclude<ResetTarget, 'localState'>, () => void]> = [
   ['themes', () => writeSettingsFile({ ...readSettingsFile(), theme: DEFAULT_APP_SETTINGS.theme })],
-  ['settings', () => rmPath(SETTINGS_FILE)],
+  [
+    'settings',
+    () => {
+      rmPath(SETTINGS_FILE);
+      rmPath(WINDOW_STATE_FILE);
+    },
+  ],
   [
     'database',
     () => {
@@ -319,6 +409,21 @@ const RESET_ACTIONS: Array<[Exclude<ResetTarget, 'localState'>, () => void]> = [
   ['firstrun', () => rmPath(FIRSTRUN_FILE)],
   ['albumArts', () => emptyDir(ALBUM_ART_DIR)],
   ['artistArts', () => emptyDir(ARTIST_ART_DIR)],
+  [
+    'recommendations',
+    () => {
+      resetRecommendationData();
+      const d = DEFAULT_APP_SETTINGS;
+      writeSettingsFile({
+        ...readSettingsFile(),
+        moodAnalysisEnabled: d.moodAnalysisEnabled,
+        moodUseLyrics: d.moodUseLyrics,
+        moodMultiThread: d.moodMultiThread,
+        smartRecommendationsEnabled: d.smartRecommendationsEnabled,
+        smartShuffleEnabled: d.smartShuffleEnabled,
+      });
+    },
+  ],
 ];
 
 // Registered separately from mainIpcs: the mini player (--file launch) runs
@@ -330,6 +435,7 @@ export function registerSettingsIpc() {
   ipcMain.on('write-app-settings-sync', (event, settings) => {
     writeSettingsFile(settings);
     event.returnValue = settings;
+    refreshTray();
   });
 
   ipcMain.on('get-onboarding-status', event => {
@@ -349,13 +455,22 @@ export function registerSettingsIpc() {
     }
     event.returnValue = true;
   });
-  ipcMain.on('reset-onboarding', event => {
+  // Fresh installs have no firstrun file, so they never get the notice. Files written
+  // before this have only `version`, the one onboarding ran on.
+  ipcMain.handle('take-update-notice', () => {
     try {
-      if (fs.existsSync(FIRSTRUN_FILE)) fs.unlinkSync(FIRSTRUN_FILE);
-    } catch (error) {
-      console.warn('Failed to remove firstrun file:', error);
+      const firstrun = JSON.parse(fs.readFileSync(FIRSTRUN_FILE, 'utf8'));
+      const last = firstrun.lastVersion ?? firstrun.version;
+      const current = app.getVersion();
+      if (last === current) return null;
+      fs.writeFileSync(
+        FIRSTRUN_FILE,
+        JSON.stringify({ ...firstrun, lastVersion: current }, null, 2)
+      );
+      return typeof last === 'string' && compareVersions(current, last) > 0 ? current : null;
+    } catch {
+      return null;
     }
-    event.returnValue = true;
   });
 
   ipcMain.handle('factory-reset', (_event, { targets }: { targets?: ResetTarget[] }) => {
@@ -417,6 +532,66 @@ function registerCastIpc(mainWin: BrowserWindow) {
   ipcMain.on('cast-disconnect', () => castDisconnect());
 }
 
+// Acrylic needs Windows 11 22H2 (build 22621). A material fills the whole window, so with
+// one the window is the card, sized per song; elsewhere a transparent window holds the card.
+const OVERLAY_MATERIAL: BrowserWindowConstructorOptions | null =
+  process.platform === 'win32' && Number(os.release().split('.')[2]) >= 22621
+    ? { backgroundMaterial: 'acrylic' }
+    : process.platform === 'darwin'
+      ? // Unverified on a Mac: check the blur, the rounded corners and the fade. 'active'
+        // keeps the material lit with the app in the background, when the overlay shows.
+        { vibrancy: 'hud', visualEffectState: 'active' }
+      : null;
+// Widest card: 8 + 64px art + 10 + 200px text + 14, matching OverlayApp's layout.
+const OVERLAY_W = 296;
+const OVERLAY_H = 80;
+const OVERLAY_SLIDE = 24;
+// A hidden overlay is still a ~22 MB renderer, so it closes after this long hidden;
+// longer than a song, so it stays warm while music plays.
+const OVERLAY_IDLE_MS = 5 * 60_000;
+
+function overlayHome(width: number) {
+  const { x, y, width: areaW, height } = screen.getPrimaryDisplay().workArea;
+  return { x: x + areaW - width - 16, y: y + height - OVERLAY_H - 16 };
+}
+
+// Window opacity, not CSS, since the material belongs to the window. On Windows 11 it
+// shows through unblurred while faded and blurs again at full opacity.
+let overlayAnim: ReturnType<typeof setInterval> | null = null;
+function animateOverlay(win: BrowserWindow, show: boolean, done?: () => void) {
+  if (overlayAnim) clearInterval(overlayAnim);
+  const home = overlayHome(win.getSize()[0]);
+  const fromX = win.getPosition()[0];
+  const fromO = win.getOpacity();
+  const toX = show ? home.x : home.x + OVERLAY_SLIDE;
+  const toO = show ? 1 : 0;
+  const duration = show ? 260 : 200;
+  const start = Date.now();
+  overlayAnim = setInterval(() => {
+    if (win.isDestroyed()) {
+      clearInterval(overlayAnim!);
+      overlayAnim = null;
+      return;
+    }
+    const t = Math.min(1, (Date.now() - start) / duration);
+    const k = 1 - (1 - t) ** 3;
+    win.setPosition(Math.round(fromX + (toX - fromX) * k), home.y);
+    win.setOpacity(fromO + (toO - fromO) * k);
+    if (t === 1) {
+      clearInterval(overlayAnim!);
+      overlayAnim = null;
+      done?.();
+    }
+  }, 16);
+}
+
+let openPathsInMainWin: ((paths: string[]) => Promise<unknown>) | null = null;
+
+/** Drop and open-with: folders join the library, files play. A no-op until mainIpcs has run. */
+export function openPaths(paths: string[]): Promise<unknown> {
+  return openPathsInMainWin?.(paths) ?? Promise.resolve(null);
+}
+
 export default function mainIpcs(mainWin, overlayEntry: string) {
   // ── Always-on-top overlay window ────────────────────────────────────────────
   let overlayWin: BrowserWindow | null = null;
@@ -424,11 +599,16 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   function createOverlayWin(): BrowserWindow {
     const { x, y, width, height } = screen.getPrimaryDisplay().workArea;
     const win = new BrowserWindow({
-      width: 326,
-      height: 108,
-      x: x + width - 326,
-      y: y + height - 124,
-      transparent: true,
+      ...(OVERLAY_MATERIAL
+        ? {
+            ...overlayHome(OVERLAY_W),
+            width: OVERLAY_W,
+            height: OVERLAY_H,
+            // Not transparent: that loses Windows 11's rounded corners and border.
+            backgroundColor: '#00000000',
+            ...OVERLAY_MATERIAL,
+          }
+        : { width: 326, height: 108, x: x + width - 326, y: y + height - 124, transparent: true }),
       frame: false,
       alwaysOnTop: true,
       skipTaskbar: true,
@@ -444,17 +624,22 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
+    // Otherwise macOS pins it to the Space that was active at launch. Without
+    // skipTransformProcessType, visibleOnFullScreen hides the app's dock icon.
+    win.setVisibleOnAllWorkspaces(true, {
+      visibleOnFullScreen: true,
+      skipTransformProcessType: true,
+    });
     win.setIgnoreMouseEvents(true);
     win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => undefined);
-    win.loadURL(overlayEntry);
+    win.loadURL(overlayEntry).catch(err => console.error('[overlay] Load failed:', err));
     win.on('closed', () => {
       overlayWin = null;
     });
     return win;
   }
 
-  // Pre-create so it’s warm by the time the first track plays
-  overlayWin = createOverlayWin();
+  let overlayIdle: ReturnType<typeof setTimeout> | undefined;
 
   // Set while the close prompt is up, so hammering the X can't stack dialogs.
   let askingBeforeClose = false;
@@ -464,11 +649,20 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   app.on('before-quit', () => {
     quitting = true;
   });
+  // Neither of these sends before-quit until the windows have closed, so without them
+  // Close to tray would hold up an update or a Windows shutdown.
+  autoUpdater.on('before-quit-for-update', () => {
+    quitting = true;
+  });
+  mainWin.on('query-session-end', () => {
+    quitting = true;
+  });
 
   // A sync or a scan writes rows as it goes, so closing mid-way leaves the
   // library half built. The prompt is a system dialog because it has to outlive
   // the window the user is closing.
   mainWin.on('close', event => {
+    saveWindowPlacement(mainWin);
     // The IPC handlers below are bound to this window and cannot be registered
     // twice, so a destroyed window cannot be recreated; hide, as Cmd+W does.
     if (process.platform === 'darwin' && !quitting) {
@@ -479,6 +673,11 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       } else {
         mainWin.hide();
       }
+      return;
+    }
+    if (!quitting && readSettingsFile().closeToTray === true) {
+      event.preventDefault();
+      mainWin.hide();
       return;
     }
     const busy = isSyncing() ? 'sync' : activeScanWorker ? 'scan' : null;
@@ -553,10 +752,13 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
 
   ipcMain.on('now-playing-notify', (_, data) => {
     if (mainWin.isFocused()) return;
+    clearTimeout(overlayIdle);
     if (!overlayWin || overlayWin.isDestroyed()) overlayWin = createOverlayWin();
     const send = () => {
-      overlayWin!.webContents.send('show-overlay', data);
-      overlayWin!.showInactive();
+      const win = overlayWin!;
+      win.webContents.send('show-overlay', { ...data, backdrop: !!OVERLAY_MATERIAL });
+      // With a material it shows on overlay-width, never at the last song's size.
+      if (!OVERLAY_MATERIAL) win.showInactive();
     };
     if (overlayWin.webContents.isLoading()) {
       overlayWin.webContents.once('did-finish-load', send);
@@ -565,17 +767,47 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     }
   });
 
+  ipcMain.on('overlay-width', (_, measured: number) => {
+    const win = overlayWin;
+    if (!win || win.isDestroyed()) return;
+    const width = Math.min(OVERLAY_W, Math.ceil(measured));
+    const home = overlayHome(width);
+    // Already up: resize in place. Animating in also cancels a slide-out in progress.
+    if (win.isVisible()) {
+      win.setBounds({ ...win.getBounds(), x: home.x, width });
+    } else {
+      win.setOpacity(0);
+      win.setBounds({ x: home.x + OVERLAY_SLIDE, y: home.y, width, height: OVERLAY_H });
+      win.showInactive();
+    }
+    animateOverlay(win, true);
+  });
+
   ipcMain.on('hide-overlay', () => {
-    if (overlayWin && !overlayWin.isDestroyed()) overlayWin.hide();
+    const win = overlayWin;
+    if (!win || win.isDestroyed()) return;
+    clearTimeout(overlayIdle);
+    overlayIdle = setTimeout(() => {
+      if (!win.isDestroyed() && !win.isVisible()) win.destroy();
+    }, OVERLAY_IDLE_MS);
+    if (!OVERLAY_MATERIAL) return win.hide();
+    animateOverlay(win, false, () => win.hide());
   });
 
   // ── Played-times tracking ────────────────────────────────────────────────────
   ipcMain.on('track-played', (_, { trackId }) => {
-    if (!trackId) return;
+    if (!trackId || isPrivate()) return;
     db.prepare(
       'UPDATE Track SET PlayedTimes = COALESCE(PlayedTimes, 0) + 1, LastPlayedAt = ? WHERE Id = ?'
     ).run(Date.now(), trackId);
+    // Refreshes the left menu's play counts.
+    sendMessageToRendererProcess(mainWin, 'plays-updated');
   });
+  ipcMain.handle('get-recent-plays', (_e, { since }: { since?: unknown } = {}) =>
+    db
+      .prepare('SELECT Id, LastPlayedAt FROM Track WHERE LastPlayedAt >= ?')
+      .all(typeof since === 'number' ? since : Date.now())
+  );
   // Tracks any running scan worker so we never spawn duplicates
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let activeScanWorker: any = null;
@@ -596,22 +828,9 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     }, 6000 / 60);
   });
 
-  ipcMain.on('minimize', () => mainWin.minimize());
-  ipcMain.on('maximize', () => {
-    if (mainWin.isMaximized()) {
-      mainWin.unmaximize();
-      mainWin.center();
-    } else {
-      mainWin.maximize();
-    }
-  });
   mainWin.on('resize', () => {
     if (!mainWin.isMinimized()) {
-      const win = BrowserWindow.getFocusedWindow();
-      if (win) {
-        const isMax = win.isMaximized();
-        return sendMessageToRendererProcess(mainWin, 'expand-state', isMax);
-      }
+      return sendMessageToRendererProcess(mainWin, 'expand-state', mainWin.isMaximized());
     }
   });
   // On macOS these fire after the zoom animation, and that is the right time:
@@ -623,34 +842,8 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   mainWin.on('enter-full-screen', sendFullScreenState(true));
   mainWin.on('leave-full-screen', sendFullScreenState(false));
   ipcMain.handle('get-fullscreen-state', () => mainWin.isFullScreen());
-  ipcMain.on('closeWindow', () => {
-    mainWin.close();
-  });
-
-  /**
-   * A screen holding unsaved work (Lyric Studio) gets asked before the window
-   * goes, so closing the app cannot bypass the prompt the back button already
-   * respects. Covers the title bar's close button, the native frame's X and
-   * Alt+F4, since all three land on this one event.
-   *
-   * Only intercepts while the renderer says a guard is registered. With none,
-   * close is untouched, so a wedged renderer cannot make the window unclosable.
-   */
-  let guarded = false;
-  let closeApproved = false;
-  ipcMain.on('nav-guard-active', (_e, active: boolean) => {
-    guarded = Boolean(active);
-  });
-  mainWin.on('close', event => {
-    if (closeApproved || !guarded || mainWin.webContents.isDestroyed()) return;
-    event.preventDefault();
-    mainWin.webContents.send('confirm-close');
-  });
-  ipcMain.on('confirm-close-reply', (_e, approved: boolean) => {
-    if (!approved) return;
-    closeApproved = true;
-    mainWin.close();
-  });
+  // Asks before closing over Lyric Studio's unsaved work.
+  guardClose(mainWin);
   ipcMain.handle('get-dark-mode', () => {
     return nativeTheme.shouldUseDarkColors;
   });
@@ -669,15 +862,6 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     if (process.platform === 'darwin' && mainWin && !mainWin.isDestroyed()) {
       mainWin.setWindowButtonVisibility(visible);
     }
-  });
-  ipcMain.on('show-dialog', (e, payload) => {
-    const { title } = payload;
-    dialog.showMessageBox({
-      title: title,
-      buttons: ['Dismiss'],
-      type: 'warning',
-      message: 'Application is not responding…',
-    });
   });
 
   // ── Thumbnail toolbar (Windows taskbar media controls) ──────────────────────
@@ -716,14 +900,23 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   }
 
   // Renderer tells us when play state changes so we can flip the icon
-  ipcMain.on('thumbar-update', (_, { isPlaying }) => {
-    updateThumbar(isPlaying);
+  ipcMain.on('thumbar-update', (_, nowPlaying) => {
+    updateThumbar(nowPlaying?.isPlaying === true);
+    setTrayNowPlaying(nowPlaying);
   });
+  createTray(mainWin, {
+    get: () => readSettingsFile().closeToTray === true,
+    set: enabled => {
+      writeSettingsFile({ ...readSettingsFile(), closeToTray: enabled });
+      sendMessageToRendererProcess(mainWin, 'close-to-tray', enabled);
+    },
+  });
+  mainWin.on('closed', removeTray);
 
   // Register after window is shown (setThumbarButtons requires a visible HWND)
   mainWin.on('show', () => updateThumbar(thumbarIsPlaying));
 
-  // Windows clears thumbar on minimize/restore — re-register on restore
+  // Windows clears the thumbar on minimize/restore, so re-register on restore.
   mainWin.on('restore', () => updateThumbar(thumbarIsPlaying));
 
   ipcMain.handle('get-scan-status', () => {
@@ -785,6 +978,12 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
             .get() as { count: number }
         ).count
       );
+      const count = (sql: string) => (db.prepare(sql).get() as { count: number }).count;
+      const sources = db.prepare('SELECT Id, Type FROM Source').all() as {
+        Id: number;
+        Type: string;
+      }[];
+      const servers = sources.filter(s => schemeRoot(s.Type, s.Id)).length;
       return {
         songs,
         albums,
@@ -797,6 +996,17 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         playlists,
         streams,
         recentlyAdded,
+        mostPlayed: count(
+          `SELECT COUNT(*) AS count FROM Track WHERE PlayedTimes >= ${MOST_PLAYED_MIN_PLAYS}`
+        ),
+        recentlyPlayed: count(
+          'SELECT COUNT(*) AS count FROM Track WHERE LastPlayedAt IS NOT NULL'
+        ),
+        neverPlayed: count(
+          'SELECT COUNT(*) AS count FROM Track WHERE COALESCE(PlayedTimes, 0) = 0'
+        ),
+        history: count('SELECT COUNT(*) AS count FROM PlayHistory WHERE Skipped = 0'),
+        rootFolders: count('SELECT COUNT(*) AS count FROM MusicFolder') + servers,
       };
     } catch {
       return {
@@ -811,6 +1021,11 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         playlists: 0,
         streams: 0,
         recentlyAdded: 0,
+        mostPlayed: 0,
+        recentlyPlayed: 0,
+        neverPlayed: 0,
+        history: 0,
+        rootFolders: 0,
       };
     }
   });
@@ -859,6 +1074,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       activeScanWorker = null;
       activeScanMode = null;
     };
+    let reported = false;
 
     activeScanWorker.on('message', rawMsg => {
       const msg = rawMsg as {
@@ -870,6 +1086,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         processed?: number;
         error?: string;
       };
+      if (msg.type !== 'progress') reported = true;
       if (msg.type === 'progress') {
         sendMessageToRendererProcess(mainWin, 'scan-progress', {
           scanned: msg.scanned,
@@ -900,7 +1117,15 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       console.log(`[${mode}-scan] Worker exited with code ${code}`);
       clearWorker();
       if (emitLifecycle) sendMessageToRendererProcess(mainWin, 'scan-end', null);
-      if (code !== 0) rejectPromise('Worker exited with code ' + code);
+      if (code !== 0) {
+        rejectPromise('Worker exited with code ' + code);
+      } else if (!reported) {
+        // Exit 0 implies success was posted; Electron before 43.8.0 can drop a
+        // message sent right before exit. Counts are lost, so always refresh.
+        restorePendingFavourites();
+        sendMessageToRendererProcess(mainWin, 'library-updated', {});
+        resolvePromise({ success: true, scanned: 0, removed: 0 });
+      }
     });
 
     return scanPromise;
@@ -955,6 +1180,33 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
 
   ipcMain.handle('full-rescan', () => refreshLibrary('full'));
 
+  // A running scan may have walked the folders before this change, so wait for it, not be refused.
+  let scanQueued = false;
+  function scanWhenFree() {
+    if (scanQueued) return;
+    scanQueued = true;
+    const tryScan = () => {
+      if (activeScanWorker) return void setTimeout(tryScan, 5000);
+      scanQueued = false;
+      spawnScanWorker('basic').catch(err => console.error('[scan] Error:', err));
+    };
+    tryScan();
+  }
+
+  // On focus too: a folder that was offline can only be watched once its drive is back.
+  function syncFolderWatch() {
+    const uris = readSettingsFile().library.watchFolders
+      ? (db.prepare('SELECT Uri FROM MusicFolder').all() as { Uri: string }[]).map(f => f.Uri)
+      : [];
+    watchFolders(uris, () => {
+      sendMessageToRendererProcess(mainWin, 'music-folders-changed', null);
+      scanWhenFree();
+    });
+  }
+  syncFolderWatch();
+  mainWin.on('focus', syncFolderWatch);
+  ipcMain.on('sync-folder-watch', syncFolderWatch);
+
   ipcMain.handle('reapply-artist-rules', () => spawnScanWorker('artists'));
 
   // ── Tag editing ─────────────────────────────────────────────────────────────
@@ -969,6 +1221,104 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     if (result.canceled || !result.filePaths?.length) return { canceled: true };
     return { canceled: false, filePath: result.filePaths[0] };
   });
+
+  // Quality Check's "compare with another file": any audio file, in the library or not.
+  ipcMain.handle('pick-audio-file', async () => {
+    const result = await dialog.showOpenDialog(mainWin, {
+      title: 'Choose a file to compare',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Audio', extensions: ['mp3', 'flac', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'webm'] },
+      ],
+    });
+    if (result.canceled || !result.filePaths?.length) return { canceled: true };
+    return { canceled: false, filePath: result.filePaths[0] };
+  });
+
+  const albumJpg = (id: number) => path.join(ALBUM_ART_DIR, `${id}.jpg`);
+  const trackJpg = (id: number) => path.join(ALBUM_ART_DIR, `track-${id}.jpg`);
+
+  /** The cache as a write found it: taken before the re-index changes it. `rows` is every track in the edit. */
+  function artCacheBefore(rows: ArtRow[]) {
+    const ids = rows.map(r => r.Id);
+    const albumIds = [
+      ...new Set(rows.map(r => r.AlbumId).filter((id): id is number => id != null)),
+    ];
+    // An album counts as shared the moment one of its tracks is outside this
+    // edit; nothing below may touch its cache, since every track on the album
+    // reads that one file.
+    const idList = ids.map(() => '?').join(', ');
+    const shared = new Set(
+      albumIds.filter(
+        id =>
+          (
+            db
+              .prepare(
+                `SELECT COUNT(*) AS n FROM Track WHERE AlbumId = ? AND Id NOT IN (${idList})`
+              )
+              .get(id, ...ids) as { n: number }
+          ).n > 0
+      )
+    );
+    // The re-index invents <albumId>.jpg when it finds a picture and no cache
+    // yet, which would hand a shared album a cover it never had.
+    const cachedBefore = new Map(albumIds.map(id => [id, fs.existsSync(albumJpg(id))]));
+    return { rows, albumIds, shared, cachedBefore };
+  }
+
+  /** Runs after the re-index, so it has the last word on what the edited tracks point at. */
+  async function artCacheAfter(
+    { rows, albumIds, shared, cachedBefore }: ReturnType<typeof artCacheBefore>,
+    writtenRows: ArtRow[],
+    artPath: string | null
+  ) {
+    const setAlbumArt = db.prepare('UPDATE Track SET AlbumArt = ? WHERE AlbumId = ?');
+    const setTrackArt = db.prepare('UPDATE Track SET AlbumArt = ? WHERE Id = ?');
+
+    for (const albumId of albumIds) {
+      try {
+        if (shared.has(albumId)) {
+          // Put the shared cache back exactly as it was found.
+          if (!cachedBefore.get(albumId)) fs.rmSync(albumJpg(albumId), { force: true });
+          continue;
+        }
+        // The whole album is in this edit, so every one of its tracks ends up on
+        // <albumId>.jpg. Any per-track cover left from an earlier partial edit is
+        // stale, and the scanner would go on preferring it.
+        for (const row of rows) {
+          if (row.AlbumId === albumId) fs.rmSync(trackJpg(row.Id), { force: true });
+        }
+        if (artPath === null) {
+          fs.rmSync(albumJpg(albumId), { force: true });
+          setAlbumArt.run('', albumId);
+        } else {
+          // The tags keep the picked image as is; only the cached copy is capped.
+          fs.writeFileSync(albumJpg(albumId), await capCover(fs.readFileSync(artPath)));
+          setAlbumArt.run(albumJpg(albumId), albumId);
+        }
+      } catch {
+        /* art will just stay stale */
+      }
+    }
+
+    // Tracks on a shared album (and tracks on no album at all) get their own
+    // cover file, so the edit shows up on exactly the files it was aimed at.
+    for (const row of writtenRows) {
+      if (row.AlbumId != null && !shared.has(row.AlbumId)) continue;
+      const trackArt = trackJpg(row.Id);
+      try {
+        if (artPath === null) {
+          fs.rmSync(trackArt, { force: true });
+          setTrackArt.run('', row.Id);
+        } else {
+          fs.writeFileSync(trackArt, await capCover(fs.readFileSync(artPath)));
+          setTrackArt.run(trackArt, row.Id);
+        }
+      } catch {
+        /* art will just stay stale */
+      }
+    }
+  }
 
   // One handler for both editor modes: an album edit is the same write repeated
   // over every track id, with only the album-level fields set.
@@ -985,7 +1335,14 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         trackIds,
         fields,
         artOnlyTrackIds = [],
-      }: { trackIds: number[]; fields: TagFields; artOnlyTrackIds?: number[] }
+        perTrackFields = {},
+      }: {
+        trackIds: number[];
+        fields: TagFields;
+        artOnlyTrackIds?: number[];
+        /** Laid over `fields` for one track: a MusicBrainz match gives each its own title and number. */
+        perTrackFields?: Record<number, TagFields>;
+      }
     ) => {
       const editIds = Array.isArray(trackIds) ? trackIds : [];
       const artIds = Array.isArray(artOnlyTrackIds) ? artOnlyTrackIds : [];
@@ -1010,7 +1367,10 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
           continue;
         }
         try {
-          writeTags(row.Uri, editSet.has(row.Id) ? fields : artOnlyFields);
+          writeTags(
+            row.Uri,
+            editSet.has(row.Id) ? { ...fields, ...perTrackFields[row.Id] } : artOnlyFields
+          );
           written.push(row.Uri);
           writtenRows.push(row);
         } catch (err) {
@@ -1018,85 +1378,13 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         }
       }
 
-      const albumJpg = (id: number) => path.join(ALBUM_ART_DIR, `${id}.jpg`);
-      const trackJpg = (id: number) => path.join(ALBUM_ART_DIR, `track-${id}.jpg`);
-      const albumIds = [
-        ...new Set(rows.map(r => r.AlbumId).filter((id): id is number => id != null)),
-      ];
-      // An album counts as shared the moment one of its tracks is outside this
-      // edit; nothing below may touch its cache, since every track on the album
-      // reads that one file.
-      const idList = allIds.map(() => '?').join(', ');
-      const shared = new Set(
-        albumIds.filter(
-          id =>
-            (
-              db
-                .prepare(
-                  `SELECT COUNT(*) AS n FROM Track WHERE AlbumId = ? AND Id NOT IN (${idList})`
-                )
-                .get(id, ...allIds) as { n: number }
-            ).n > 0
-        )
-      );
-      // The re-index invents <albumId>.jpg when it finds a picture and no cache
-      // yet, which would hand a shared album a cover it never had.
-      const cachedBefore = new Map(albumIds.map(id => [id, fs.existsSync(albumJpg(id))]));
-
+      const before = artCacheBefore(rows);
       // A busy scanner refuses the re-index, leaving the DB out of step with the
       // files just written; the caller has to know.
       const scan = written.length
         ? ((await spawnScanWorker('files', written)) as { success?: boolean })
         : null;
-
-      // Art bookkeeping runs after the re-index, so it has the last word on what
-      // the edited tracks point at.
-      if (fields.artPath !== undefined) {
-        const setAlbumArt = db.prepare('UPDATE Track SET AlbumArt = ? WHERE AlbumId = ?');
-        const setTrackArt = db.prepare('UPDATE Track SET AlbumArt = ? WHERE Id = ?');
-
-        for (const albumId of albumIds) {
-          try {
-            if (shared.has(albumId)) {
-              // Put the shared cache back exactly as it was found.
-              if (!cachedBefore.get(albumId)) fs.rmSync(albumJpg(albumId), { force: true });
-              continue;
-            }
-            // when The whole album is in this edit, so every one of its tracks ends up on <albumId>.jpg. Any per-track cover left from an earlier partial
-            // edit is stale, and the scanner would go on preferring it.
-            for (const row of rows) {
-              if (row.AlbumId === albumId) fs.rmSync(trackJpg(row.Id), { force: true });
-            }
-            if (fields.artPath === null) {
-              fs.rmSync(albumJpg(albumId), { force: true });
-              setAlbumArt.run('', albumId);
-            } else {
-              fs.copyFileSync(fields.artPath, albumJpg(albumId));
-              setAlbumArt.run(albumJpg(albumId), albumId);
-            }
-          } catch {
-            /* art will just stay stale */
-          }
-        }
-
-        // Tracks on a shared album (and tracks on no album at all) get their own
-        // cover file, so the edit shows up on exactly the files it was aimed at.
-        for (const row of writtenRows) {
-          if (row.AlbumId != null && !shared.has(row.AlbumId)) continue;
-          const trackArt = trackJpg(row.Id);
-          try {
-            if (fields.artPath === null) {
-              fs.rmSync(trackArt, { force: true });
-              setTrackArt.run('', row.Id);
-            } else {
-              fs.copyFileSync(fields.artPath, trackArt);
-              setTrackArt.run(trackArt, row.Id);
-            }
-          } catch {
-            /* art will just stay stale */
-          }
-        }
-      }
+      if (fields.artPath !== undefined) await artCacheAfter(before, writtenRows, fields.artPath);
       return {
         success: failed.length === 0,
         written: written.length,
@@ -1106,8 +1394,67 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     }
   );
 
-  // Byte-identical files only: FileHash is a sha1 of the whole file, so the same
-  // song at a different bitrate is a different file and deliberately not reported.
+  // Tag Manager writes one file at a time, so it can report progress and stop
+  // between files without leaving one half written.
+  let stopTagManagerWrite = false;
+  ipcMain.on('tag-manager-write-stop', () => {
+    stopTagManagerWrite = true;
+  });
+  ipcMain.handle('tag-manager-write', async (e, payload: { jobs?: TmWriteJob[] }) => {
+    stopTagManagerWrite = false;
+    const jobs = Array.isArray(payload?.jobs) ? payload.jobs : [];
+    const send = (progress: object) => {
+      if (!e.sender.isDestroyed()) e.sender.send('tag-manager-write-progress', progress);
+    };
+    const written: TmWriteJob[] = [];
+    const failed: { key: number; error: string }[] = [];
+    for (const job of jobs) {
+      if (stopTagManagerWrite) break;
+      send({ stage: 'tags', done: written.length + failed.length, key: job.key });
+      // writeTags blocks, so this turn of the loop is when a stop request gets in.
+      await new Promise(resolve => setImmediate(resolve));
+      try {
+        if (!isTaggable(job.path)) throw new Error('This file format cannot be tagged');
+        writeTags(job.path, job.fields);
+        written.push(job);
+      } catch (err) {
+        failed.push({ key: job.key, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    send({ stage: 'tags', done: written.length + failed.length, key: null });
+    const library = written.filter(j => j.trackId != null);
+    let reindexed = true;
+    if (library.length) {
+      send({ stage: 'library' });
+      // Files from different releases get different covers, so the art cache is
+      // settled once per cover rather than once per call.
+      const rowOf = db.prepare('SELECT Id, Uri, AlbumId FROM Track WHERE Id = ?');
+      const byArt = new Map<string | null, ArtRow[]>();
+      for (const job of library) {
+        if (job.fields.artPath === undefined) continue;
+        const row = rowOf.get(job.trackId) as ArtRow | undefined;
+        if (row) byArt.set(job.fields.artPath, [...(byArt.get(job.fields.artPath) ?? []), row]);
+      }
+      const befores = [...byArt].map(([art, rows]) => ({ art, before: artCacheBefore(rows) }));
+      // One re-index for the lot: only one scan worker runs, and a second call would skip it.
+      const scan = (await spawnScanWorker(
+        'files',
+        library.map(j => j.path)
+      ).catch(() => null)) as { success?: boolean } | null;
+      reindexed = !!scan && scan.success !== false;
+      for (const { art, before } of befores) await artCacheAfter(before, before.rows, art);
+      sendMessageToRendererProcess(mainWin, 'library-updated', {});
+    }
+    return {
+      written: written.map(j => j.key),
+      failed,
+      stopped: written.length + failed.length < jobs.length,
+      reindexed,
+    };
+  });
+
+  // Identical copies share an audio hash, so dropping one loses nothing. Same-song
+  // copies differ in audio, so which to keep is the user's call.
   ipcMain.handle('find-duplicate-tracks', () => {
     const rows = db
       .prepare(
@@ -1119,50 +1466,172 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         Track.Duration,
         Track.FileHash,
         Track.DateAdded,
+        Track.BitRate,
+        Track.Extension,
         ${TRACK_ARTIST_NAMES},
         Album.Title AS AlbumTitle
       FROM Track
       LEFT JOIN Album ON Track.AlbumId = Album.Id
-      WHERE Track.FileHash IN (
-        SELECT FileHash FROM Track
-        WHERE FileHash IS NOT NULL AND TRIM(FileHash) <> ''
-        GROUP BY FileHash HAVING COUNT(*) > 1
-      )
+      WHERE Track.FileHash IS NOT NULL AND TRIM(Track.FileHash) <> ''
       ORDER BY Track.FileHash, Track.DateAdded, Track.Id
     `
       )
       .all() as Array<{ FileHash: string }>;
 
-    const groups = new Map<string, typeof rows>();
+    const byHash = new Map<string, typeof rows>();
     for (const row of rows) {
-      const group = groups.get(row.FileHash);
+      const group = byHash.get(row.FileHash);
       if (group) group.push(row);
-      else groups.set(row.FileHash, [row]);
+      else byHash.set(row.FileHash, [row]);
     }
-    return [...groups.entries()].map(([fileHash, tracks]) => ({ fileHash, tracks }));
+
+    // Keyed on hashes, not paths: a kept group survives moves and renames, and a
+    // new copy changes the key so the group is listed again.
+    const kept = new Set(
+      (db.prepare('SELECT GroupKey FROM KeptDuplicate').all() as { GroupKey: string }[]).map(
+        r => r.GroupKey
+      )
+    );
+    const keyed = (groups: (typeof rows)[]) =>
+      groups.map(tracks => ({
+        key: tracks
+          .map(t => t.FileHash)
+          .sort()
+          .join('|'),
+        tracks,
+      }));
+    const identical = keyed([...byHash.values()].filter(tracks => tracks.length > 1));
+    const similar = keyed(sameSongGroups(rows));
+
+    return {
+      identical: identical.filter(g => !kept.has(g.key)),
+      similar: similar.filter(g => !kept.has(g.key)),
+      kept: [
+        ...identical.filter(g => kept.has(g.key)).map(g => ({ ...g, kind: 'identical' })),
+        ...similar.filter(g => kept.has(g.key)).map(g => ({ ...g, kind: 'similar' })),
+      ],
+    };
   });
 
-  // Remembers the paths too, so the next scan doesn't re-add files still on disk.
-  ipcMain.handle('remove-tracks-from-library', (_e, { trackIds }: { trackIds?: number[] }) => {
-    const ids = (trackIds ?? []).filter(id => Number.isInteger(id));
-    if (!ids.length) return { success: true, removed: 0 };
+  ipcMain.handle('keep-duplicate-group', (_e, { key }: { key?: string }) => {
+    if (!key) return { success: false };
+    db.prepare('INSERT OR REPLACE INTO KeptDuplicate (GroupKey, KeptAt) VALUES (?, ?)').run(
+      key,
+      Date.now()
+    );
+    return { success: true };
+  });
 
-    const select = db.prepare('SELECT Uri FROM Track WHERE Id = ?');
-    const ignore = db.prepare('INSERT OR REPLACE INTO IgnoredTrack (Uri, IgnoredAt) VALUES (?, ?)');
-    const del = db.prepare('DELETE FROM Track WHERE Id = ?');
+  ipcMain.handle('unkeep-duplicate-group', (_e, { key }: { key?: string }) => {
+    if (!key) return { success: false };
+    db.prepare('DELETE FROM KeptDuplicate WHERE GroupKey = ?').run(key);
+    return { success: true };
+  });
 
-    db.transaction(() => {
-      for (const id of ids) {
-        const row = select.get(id) as { Uri: string } | undefined;
-        if (row?.Uri) ignore.run(row.Uri, Date.now());
-        del.run(id);
+  // A track without a hash (not rehashed yet) is keyed on its path instead; the
+  // renderer builds the same key when it saves.
+  const qualityTrackSql = `
+      SELECT
+        Track.Id,
+        Track.Title,
+        Track.Uri,
+        Track.Extension,
+        Track.Duration,
+        Track.FileHash,
+        Track.AlbumArt,
+        Track.AlbumId,
+        ${TRACK_ARTIST_NAMES},
+        Album.Title AS AlbumTitle,
+        QualityReport.Report
+      FROM Track
+      LEFT JOIN Album ON Track.AlbumId = Album.Id
+      LEFT JOIN QualityReport
+        ON QualityReport.Key = COALESCE(NULLIF(TRIM(Track.FileHash), ''), Track.Uri)`;
+
+  // Local files only: the check decodes the whole file, which a stream doesn't give.
+  ipcMain.handle('get-quality-tracks', () => ({
+    tracks: db
+      .prepare(
+        `${qualityTrackSql} WHERE Track.SourceId IS NULL ORDER BY Track.Title COLLATE NOCASE`
+      )
+      .all(),
+    streamed: (
+      db.prepare('SELECT COUNT(*) AS n FROM Track WHERE SourceId IS NOT NULL').get() as {
+        n: number;
       }
-    })();
-    cleanupOrphans(db, { ALBUM_ART_DIR, ARTIST_ART_DIR });
+    ).n,
+  }));
 
-    sendMessageToRendererProcess(mainWin, 'library-updated', { removed: ids.length });
-    return { success: true, removed: ids.length };
-  });
+  ipcMain.handle('get-quality-track', (_e, { trackId }: { trackId?: number }) =>
+    Number.isInteger(trackId)
+      ? (db
+          .prepare(`${qualityTrackSql} WHERE Track.Id = ? AND Track.SourceId IS NULL`)
+          .get(trackId) ?? null)
+      : null
+  );
+
+  ipcMain.handle(
+    'save-quality-report',
+    (_e, { key, report }: { key?: unknown; report?: unknown }) => {
+      if (typeof key !== 'string' || !key || key.length > 4096) return { success: false };
+      if (typeof report !== 'string' || report.length > 256 * 1024) return { success: false };
+      db.prepare(
+        'INSERT OR REPLACE INTO QualityReport (Key, Report, CheckedAt) VALUES (?, ?, ?)'
+      ).run(key, report, Date.now());
+      return { success: true };
+    }
+  );
+
+  // Files left on disk go on the ignore list so the next scan doesn't re-add them.
+  // deleteFiles trashes rather than unlinks, so a wrong tick can be undone. Paths
+  // come from the DB, never the renderer.
+  ipcMain.handle(
+    'remove-tracks-from-library',
+    async (_e, { trackIds, deleteFiles }: { trackIds?: number[]; deleteFiles?: boolean }) => {
+      const ids = (trackIds ?? []).filter(id => Number.isInteger(id));
+      if (!ids.length) return { success: true, removed: 0, failed: [] };
+
+      const select = db.prepare('SELECT Uri FROM Track WHERE Id = ?');
+      const rows = ids.map(id => ({
+        id,
+        uri: (select.get(id) as { Uri: string } | undefined)?.Uri,
+      }));
+
+      const trashed = new Set<number>();
+      const failed: string[] = [];
+      if (deleteFiles) {
+        for (const { id, uri } of rows) {
+          if (!uri) continue;
+          try {
+            if (!fs.statSync(uri).isFile()) throw new Error('Not a file');
+            await shell.trashItem(uri);
+            trashed.add(id);
+          } catch {
+            failed.push(uri);
+            continue;
+          }
+          // Same path as sidecarPathFor in lyricsSource.ts; left behind, it would be an orphan.
+          const lrc = path.join(path.dirname(uri), `${path.parse(uri).name}.lrc`);
+          if (fs.existsSync(lrc)) await shell.trashItem(lrc).catch(() => undefined);
+        }
+      }
+
+      const ignore = db.prepare(
+        'INSERT OR REPLACE INTO IgnoredTrack (Uri, IgnoredAt) VALUES (?, ?)'
+      );
+      const del = db.prepare('DELETE FROM Track WHERE Id = ?');
+      db.transaction(() => {
+        for (const { id, uri } of rows) {
+          if (uri && !trashed.has(id)) ignore.run(uri, Date.now());
+          del.run(id);
+        }
+      })();
+      cleanupOrphans(db, { ALBUM_ART_DIR, ARTIST_ART_DIR });
+
+      sendMessageToRendererProcess(mainWin, 'library-updated', { removed: ids.length });
+      return { success: true, removed: ids.length, failed };
+    }
+  );
 
   ipcMain.handle('get-ignored-track-count', () => {
     return (db.prepare('SELECT COUNT(*) AS count FROM IgnoredTrack').get() as { count: number })
@@ -1192,6 +1661,11 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   mainWin.webContents.on('before-input-event', (event, input) => {
     if ((input.control && input.shift && input.key.toLowerCase() === 'i') || input.key === 'F12') {
       mainWin.webContents.openDevTools();
+      event.preventDefault();
+    }
+    // Here rather than in the renderer, so F1 works while a text field or dialog has focus.
+    if (input.key === 'F1' && input.type === 'keyDown') {
+      openHelp();
       event.preventDefault();
     }
     // macOS has the system Ctrl+Cmd+F and the View menu item instead.
@@ -1287,6 +1761,30 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
 `
   ).run();
 
+  // Duplicate groups the user chose to keep whole. Keys are audio hashes, so
+  // bumping HASH_PREFIX un-keeps them all.
+  db.prepare(
+    `
+  CREATE TABLE IF NOT EXISTS KeptDuplicate (
+    GroupKey TEXT PRIMARY KEY,
+    KeptAt BIGINT
+  )
+`
+  ).run();
+
+  // Quality Check results, one per audio file. Keyed on the audio hash, so a
+  // moved or renamed file keeps its report and identical copies share one.
+  // Report is the renderer's JSON, which carries its own version.
+  db.prepare(
+    `
+  CREATE TABLE IF NOT EXISTS QualityReport (
+    Key TEXT PRIMARY KEY,
+    Report TEXT NOT NULL,
+    CheckedAt BIGINT
+  )
+`
+  ).run();
+
   // Rows can outlive their track (a deleted file leaves one behind); every read
   // joins Track, so orphans are invisible. Track ids are AUTOINCREMENT and never
   // reused, so a stale row can't attach itself to a different song.
@@ -1378,6 +1876,11 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     }
   }
 
+  // Not awaited, so startup never waits on sharp.
+  capStoredCovers(ALBUM_ART_DIR)
+    .then(n => n && console.log(`[cover] Capped ${n} stored cover(s)`))
+    .catch(err => console.warn('[cover] Capping stored covers failed:', err));
+
   // Rows age out after settings.streamHistoryDays unless bookmarked, so this
   // stays a short "what was that song?" list rather than a permanent log.
   db.prepare(
@@ -1433,7 +1936,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     ).run();
   }
 
-  // A remote library (Jellyfin) the user has connected. Its tracks live in the
+  // A remote library the user has connected. Its tracks live in the
   // normal Track/Album/Artist tables tagged with SourceId, so everything that
   // reads the library works on them unchanged; SourceId IS NULL means local.
   db.prepare(
@@ -1454,6 +1957,37 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
 `
   ).run();
 
+  // One row per listen. Title, artist and album are copied in, so a row outlives
+  // its song and still exports; TrackId then matches nothing, as ids aren't reused.
+  db.prepare(
+    `
+  CREATE TABLE IF NOT EXISTS PlayHistory (
+    Id INTEGER PRIMARY KEY,
+    TrackId INTEGER,
+    Title TEXT NOT NULL,
+    Artist TEXT,
+    Album TEXT,
+    Duration REAL,
+    StartedAt BIGINT NOT NULL,
+    Skipped INTEGER NOT NULL DEFAULT 0
+  )
+`
+  ).run();
+  db.prepare('CREATE INDEX IF NOT EXISTS PlayHistoryStartedAt ON PlayHistory (StartedAt)').run();
+
+  // LRCLIB's answer per song. Lyrics NULL is a miss or an instrumental, kept so the
+  // song isn't asked about on every play. Orphans are harmless, as with Favourite.
+  db.prepare(
+    `
+  CREATE TABLE IF NOT EXISTS LrclibLyrics (
+    TrackId INTEGER PRIMARY KEY,
+    Lyrics TEXT,
+    Instrumental INTEGER NOT NULL DEFAULT 0,
+    FetchedAt BIGINT NOT NULL
+  )
+`
+  ).run();
+
   // ── Migrations for existing databases ────────────────────────────────────────
   const existingCols = (db.pragma('table_info(Track)') as { name: string }[]).map(c => c.name);
   if (!existingCols.includes('PlayedTimes')) {
@@ -1468,6 +2002,10 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   }
   if (!existingCols.includes('RawAlbumArtist')) {
     db.prepare('ALTER TABLE Track ADD COLUMN RawAlbumArtist TEXT').run();
+  }
+  // The file's modified time at its last read, so Rescan Media can tell an edited file.
+  if (!existingCols.includes('FileMtime')) {
+    db.prepare('ALTER TABLE Track ADD COLUMN FileMtime INTEGER').run();
   }
   const existingArtistCols = (db.pragma('table_info(Artist)') as { name: string }[]).map(
     c => c.name
@@ -1515,7 +2053,52 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     }
   }
 
-  ipcMain.handle('save-image', async (_e, { src, suggestedName }) => {
+  const extForMime = (mime: string): string => {
+    if (mime.includes('png')) return '.png';
+    if (mime.includes('webp')) return '.webp';
+    if (mime.includes('gif')) return '.gif';
+    return '.jpg';
+  };
+
+  function cachedCoverPath(src: string): string | null {
+    if (src.startsWith('data:') || /^https?:\/\//i.test(src)) return null;
+    const file = src.startsWith('file://') ? fileURLToPath(src) : src;
+    return path.dirname(file) === ALBUM_ART_DIR ? file : null;
+  }
+
+  // The cache is capped at 1200px; the full-size picture is still in the tags of tracks using it.
+  async function originalCover(coverPath: string): Promise<{ data: Buffer; mime: string } | null> {
+    const rows = db.prepare('SELECT Uri FROM Track WHERE AlbumArt = ?').all(coverPath) as {
+      Uri: string;
+    }[];
+    for (const { Uri } of rows) {
+      if (!fs.existsSync(Uri)) continue;
+      try {
+        const picture = (await parseAudioFile(Uri)).common.picture?.[0];
+        if (picture) return { data: Buffer.from(picture.data), mime: picture.format };
+      } catch {
+        /* unreadable; try the album's next track */
+      }
+    }
+    return null;
+  }
+
+  // Compares sizes, not bytes: an album's tracks often carry different encodes of the same art.
+  ipcMain.handle('get-original-cover', async (_e, { src }) => {
+    try {
+      const coverPath = typeof src === 'string' ? cachedCoverPath(src) : null;
+      const original = coverPath ? await originalCover(coverPath) : null;
+      const size = original && (await imageSize(original.data));
+      if (!coverPath || !size) return null;
+      const cached = await imageSize(fs.readFileSync(coverPath));
+      const longSide = (s: { width: number; height: number }) => Math.max(s.width, s.height);
+      return { ...size, capped: !!cached && longSide(size) > longSide(cached) };
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('save-image', async (_e, { src, suggestedName, original }) => {
     try {
       if (!src || typeof src !== 'string') {
         return { success: false, error: 'No image source' };
@@ -1525,14 +2108,18 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       let data: Buffer;
       let ext = '.jpg';
 
-      if (src.startsWith('data:')) {
+      const coverPath = original ? cachedCoverPath(src) : null;
+      if (coverPath) {
+        const embedded = await originalCover(coverPath);
+        if (!embedded)
+          return { success: false, error: 'The original cover is no longer in the file' };
+        data = embedded.data;
+        ext = extForMime(embedded.mime);
+      } else if (src.startsWith('data:')) {
         const match = /^data:(.*?);base64,(.*)$/s.exec(src);
         if (!match) return { success: false, error: 'Unsupported image data' };
         data = Buffer.from(match[2], 'base64');
-        const mime = match[1];
-        if (mime.includes('png')) ext = '.png';
-        else if (mime.includes('webp')) ext = '.webp';
-        else if (mime.includes('gif')) ext = '.gif';
+        ext = extForMime(match[1]);
       } else if (src.startsWith('file://')) {
         const filePath = fileURLToPath(src);
         data = fs.readFileSync(filePath);
@@ -1620,6 +2207,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       confirmLabel = 'OK',
       cancelLabel = 'Cancel',
       destructive = false,
+      checkboxLabel,
     } = options || {};
 
     const result = await dialog.showMessageBox(mainWin, {
@@ -1630,10 +2218,11 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       title,
       message,
       detail,
+      checkboxLabel,
       noLink: true,
     });
 
-    return { confirmed: result.response === 0 };
+    return { confirmed: result.response === 0, checkboxChecked: result.checkboxChecked };
   });
 
   ipcMain.handle('add-music-folder', async (e, opts?: { skipScan?: boolean }) => {
@@ -1646,36 +2235,102 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       return { success: false, error: 'No folder selected' };
     }
 
-    const folderPath = result.filePaths[0];
-    const folderName = path.basename(folderPath);
-    const stats = fs.statSync(folderPath);
-    const itemsCount = fs.readdirSync(folderPath).length;
-
-    const stmt = db.prepare(
-      'INSERT INTO MusicFolder (Uri, Name, DateModified, ItemsCount, Version) VALUES (?, ?, ?, ?, ?)'
-    );
-    stmt.run(folderPath, folderName, stats.mtimeMs, itemsCount, 1);
+    const folder = insertMusicFolder(result.filePaths[0]);
+    syncFolderWatch();
 
     // Onboarding adds folders up front then scans once itself, so it opts out here.
     if (!opts?.skipScan) {
       spawnScanWorker('basic').catch(err => console.error('[add-folder] Scan error:', err));
     }
 
-    return {
-      success: true,
-      folder: {
-        Uri: folderPath,
-        Name: folderName,
-        DateModified: stats.mtimeMs,
-        ItemsCount: itemsCount,
-        Version: 1,
-      },
-    };
+    return { success: true, folder };
   });
+
+  function insertMusicFolder(folderPath: string) {
+    const folder = {
+      Uri: folderPath,
+      Name: path.basename(folderPath),
+      DateModified: fs.statSync(folderPath).mtimeMs,
+      ItemsCount: fs.readdirSync(folderPath).length,
+      Version: 1,
+    };
+    db.prepare(
+      'INSERT INTO MusicFolder (Uri, Name, DateModified, ItemsCount, Version) VALUES (?, ?, ?, ?, ?)'
+    ).run(folder.Uri, folder.Name, folder.DateModified, folder.ItemsCount, folder.Version);
+    return folder;
+  }
+
+  // A folder inside one the library already has would scan the same files twice.
+  openPathsInMainWin = async (paths: string[]) => {
+    const roots = (db.prepare('SELECT Uri FROM MusicFolder').all() as { Uri: string }[]).map(
+      f => f.Uri
+    );
+    const files: string[] = [];
+    let added = 0;
+    for (const p of paths) {
+      const stat = await fs.promises.stat(p).catch(() => null);
+      if (stat?.isDirectory()) {
+        if (isUnderAnyRoot(p, roots)) continue;
+        insertMusicFolder(p);
+        roots.push(p);
+        added++;
+      } else if (stat && SUPPORTED_EXTENSIONS.includes(path.extname(p).toLowerCase())) {
+        files.push(p);
+      }
+    }
+    if (added) {
+      syncFolderWatch();
+      sendMessageToRendererProcess(mainWin, 'library-updated', {});
+      scanWhenFree();
+    }
+    if (files.length) {
+      // The library row, when there is one, brings the cover and counts the play.
+      const known = db.prepare(`
+        SELECT
+          Track.Id,
+          Track.Title,
+          Track.Uri,
+          Track.AlbumArt,
+          Track.AlbumId,
+          ${TRACK_ARTIST_NAMES},
+          Album.Title AS AlbumTitle
+        FROM Track
+        LEFT JOIN Album ON Track.AlbumId = Album.Id
+        WHERE Track.Uri = ?
+        GROUP BY Track.Id
+      `);
+      sendMessageToRendererProcess(
+        mainWin,
+        'play-external-file',
+        files.map(f => known.get(f) ?? f)
+      );
+    }
+    return { added, played: files.length };
+  };
+  ipcMain.handle('open-paths', (_e, paths: unknown) =>
+    openPaths(Array.isArray(paths) ? paths.filter(p => typeof p === 'string') : [])
+  );
 
   ipcMain.handle('get-music-folders', () => {
     const rows = db.prepare('SELECT * FROM MusicFolder').all();
     return rows;
+  });
+
+  // Same unreadable rule as readFolders; async so a dead network share can't hang main.
+  ipcMain.handle('check-music-folders', async () => {
+    const folders = db.prepare('SELECT Id, Uri FROM MusicFolder').all() as {
+      Id: number;
+      Uri: string;
+    }[];
+    const offline = await Promise.all(
+      folders.map(f =>
+        fs.promises.readdir(f.Uri).then(
+          () => false,
+          () => true
+        )
+      )
+    );
+    return folders.filter((_, i) => offline[i]).map(f => f.Id);
   });
 
   // ── Folder views ────────────────────────────────────────────────────────────
@@ -1865,39 +2520,20 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
 
   ipcMain.handle('remove-music-folder', (e, { Id }) => {
     db.prepare('DELETE FROM MusicFolder WHERE Id = ?').run(Id);
-
-    const remaining = db.prepare('SELECT COUNT(*) AS cnt FROM MusicFolder').get() as {
-      cnt: number;
-    };
-    const wiped = remaining.cnt === 0;
-    if (wiped) {
-      db.prepare('DELETE FROM Track').run();
-      db.prepare('DELETE FROM Album').run();
-      db.prepare('DELETE FROM Artist').run();
-      db.prepare('DELETE FROM Genre').run();
-      // The artist / album-artist stats count these join tables directly.
-      db.prepare('DELETE FROM TrackArtist').run();
-      db.prepare('DELETE FROM AlbumArtist').run();
-      try {
-        const files = fs.readdirSync(ALBUM_ART_DIR);
-        for (const file of files) {
-          fs.unlinkSync(path.join(ALBUM_ART_DIR, file));
-        }
-      } catch {
-        // Directory may not exist yet — safe to ignore
-      }
-    }
+    syncFolderWatch();
 
     // Dropped by "not under any root" rather than by the removed path: library
     // folders can nest, so a broader root may still cover these files.
-    const removed = wiped ? 0 : dropTracksOutsideFolders();
+    const removed = dropTracksOutsideFolders();
+
+    const count = (table: string) =>
+      (db.prepare(`SELECT COUNT(*) AS cnt FROM ${table}`).get() as { cnt: number }).cnt;
+    // Server tracks outlive the last folder; the queue only dangles once nothing is left.
+    const wiped = count('MusicFolder') === 0 && count('Track') === 0;
 
     // Removal runs no scan, so tell the renderer to refresh caches/stats itself;
     // `wiped` also signals it to drop the now-dangling playback queue.
-    sendMessageToRendererProcess(mainWin, 'library-updated', {
-      removed: wiped ? 1 : removed,
-      wiped,
-    });
+    sendMessageToRendererProcess(mainWin, 'library-updated', { removed, wiped });
 
     return { success: true, wiped, removed };
   });
@@ -1988,6 +2624,50 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       .all();
   });
 
+  // PlayedTimes and LastPlayedAt move together, at 70% of a song (track-played).
+  const PLAYED_LISTS = {
+    most: {
+      where: `Track.PlayedTimes >= ${MOST_PLAYED_MIN_PLAYS}`,
+      order: 'Track.PlayedTimes DESC, Track.LastPlayedAt DESC',
+    },
+    recent: { where: 'Track.LastPlayedAt IS NOT NULL', order: 'Track.LastPlayedAt DESC' },
+    never: { where: 'COALESCE(Track.PlayedTimes, 0) = 0', order: 'Track.DateAdded DESC' },
+  } as const;
+  ipcMain.handle('get-played-songs', (_e, { kind }: { kind?: unknown } = {}) => {
+    if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(PLAYED_LISTS, kind)) {
+      return [];
+    }
+    const list = PLAYED_LISTS[kind as keyof typeof PLAYED_LISTS];
+    return db
+      .prepare(
+        `
+      SELECT
+        Track.Id,
+        Track.Title,
+        Track.Uri,
+        Track.Extension,
+        Track.Year,
+        Track.TrackNumber,
+        Track.AlbumArt,
+        Track.Duration,
+        Track.AlbumId,
+        Track.DateAdded,
+        Track.PlayedTimes,
+        Track.LastPlayedAt,
+        ${TRACK_ARTIST_NAMES},
+        Album.Title AS AlbumTitle,
+        Genre.Name AS GenreName
+      FROM Track
+      LEFT JOIN Album ON Track.AlbumId = Album.Id
+      LEFT JOIN Genre ON Track.GenreId = Genre.Id
+      WHERE ${list.where}
+      GROUP BY Track.Id
+      ORDER BY ${list.order}
+    `
+      )
+      .all();
+  });
+
   // ── Favourites ──────────────────────────────────────────────────────────────
   ipcMain.handle('is-favourite', (_e, { trackId }) => {
     if (trackId == null) return false;
@@ -2000,7 +2680,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     if (!removed) {
       db.prepare('INSERT INTO Favourite (TrackId, AddedAt) VALUES (?, ?)').run(trackId, Date.now());
     }
-    // Reuses the library refresh broadcast — the renderer already rebuilds stats
+    // Reuses the library refresh broadcast; the renderer already rebuilds stats
     // and list caches on it.
     sendMessageToRendererProcess(mainWin, 'library-updated', {});
     return { favourite: !removed };
@@ -2087,9 +2767,10 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     db.prepare('UPDATE Playlist SET DateModified = ? WHERE Id = ?').run(Date.now(), playlistId);
   }
 
-  // Match order: exact path, then case-insensitive path (drive letters and
-  // slashes get typed inconsistently across tools), then the same
-  // filename-anywhere-in-the-library fallback favourites use.
+  // Match order: exact path, then a server address without its login, then
+  // case-insensitive path (drive letters and slashes get typed inconsistently
+  // across tools), then for local files the same filename-anywhere-in-the-library
+  // fallback favourites use.
   function buildPlaylistTrackIndex() {
     const rows = db.prepare('SELECT Id, Uri FROM Track').all() as Array<{
       Id: number;
@@ -2115,8 +2796,14 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   ): number | null {
     const exact = index.byExactPath.get(location);
     if (exact != null) return exact;
+    // Server tracks are stored without the login an exported file may include.
+    const signedIn =
+      isStreamUrl(location) && index.byExactPath.get(withoutAnyCredentials(location));
+    if (signedIn) return signedIn;
     const lower = index.byLowerPath.get(location.toLowerCase());
     if (lower != null) return lower;
+    // Every Jellyfin/Emby stream ends in `universal?...`, so a URL's basename matches any of them.
+    if (isStreamUrl(location)) return null;
     const named = index.byName.get(path.basename(location).toLowerCase());
     return named ?? null;
   }
@@ -2478,8 +3165,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       try {
         const fmt = ['m3u', 'm3u8', 'pls', 'xspf'].includes(format) ? format : 'm3u8';
         const playlist = db.prepare('SELECT Name FROM Playlist WHERE Id = ?').get(playlistId) as
-          | { Name: string }
-          | undefined;
+          { Name: string } | undefined;
         if (!playlist) return { success: false, error: 'Playlist not found' };
         const rows = db
           .prepare(
@@ -2512,6 +3198,24 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         }>;
         if (!rows.length) return { success: false, error: 'Playlist is empty' };
 
+        const signed = rows.map(r => withSourceLogin(r.Uri));
+        let includeSignIns = false;
+        if (signed.some((uri, i) => uri !== rows[i].Uri)) {
+          const { response } = await dialog.showMessageBox(mainWin, {
+            type: 'warning',
+            buttons: ['Leave Sign-ins Out', 'Include Sign-ins', 'Cancel'],
+            defaultId: 0,
+            cancelId: 2,
+            title: 'Export Playlist',
+            message: 'Include your server sign-ins in the file?',
+            detail:
+              'Other players can only stream the server tracks in this playlist if the file includes your sign-in. Anyone with the file could then use your account on that server.',
+            noLink: true,
+          });
+          if (response === 2) return { success: false, canceled: true };
+          includeSignIns = response === 1;
+        }
+
         const safeName = playlist.Name.replace(/[\\/:*?"<>|]/g, '_');
         const result = await dialog.showSaveDialog(mainWin, {
           title: 'Export Playlist',
@@ -2520,8 +3224,8 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         });
         if (result.canceled || !result.filePath) return { success: false, canceled: true };
 
-        const entries = rows.map(r => ({
-          location: r.Uri,
+        const entries = rows.map((r, i) => ({
+          location: includeSignIns ? signed[i] : r.Uri,
           title: r.Title,
           artist: r.ArtistName || undefined,
           duration: r.Duration,
@@ -2588,8 +3292,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   /** Removes a cover this app owns; a path from anywhere else is left alone. */
   function discardStreamCover(streamId: number): void {
     const row = db.prepare('SELECT CoverUri FROM Stream WHERE Id = ?').get(streamId) as
-      | { CoverUri: string | null }
-      | undefined;
+      { CoverUri: string | null } | undefined;
     const current = row?.CoverUri;
     if (!current || path.dirname(current) !== STREAM_ART_DIR) return;
     try {
@@ -2663,7 +3366,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   ipcMain.on('stream-meta-start', (_e, { url, streamId }: { url: string; streamId?: number }) => {
     if (!url) return;
     startStreamMeta(url, meta => {
-      const history = streamId != null ? recordStreamTrack(streamId, meta) : null;
+      const history = streamId != null && !isPrivate() ? recordStreamTrack(streamId, meta) : null;
       sendMessageToRendererProcess(mainWin, 'stream-metadata', { ...meta, ...history });
     });
   });
@@ -2887,8 +3590,21 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   });
 
   registerArtistIpc(mainWin, () => readSettingsFile().artistImageFetchingEnabled);
-  // A source that authenticates with a header needs it on the renderer's own
-  // requests too: the <audio> loading a stream, the <img> loading a cover.
+  registerMoodIpc(mainWin);
+  registerPowerIpc(mainWin);
+  registerLyricsIpc(() => readSettingsFile().lrclibLookup);
+  registerTagLookupIpc(() => readSettingsFile());
+  registerHistoryIpc(mainWin, () => {
+    const s = readSettingsFile();
+    return { enabled: s.playbackHistoryEnabled, keepDays: Number(s.playbackHistoryDays) || 0 };
+  });
+  registerBackupIpc(mainWin, {
+    snapshotFavourites,
+    restoreFavourites: restoreFavouritesFromBackup,
+  });
+  initSignInProtection();
+  stripStoredLogins();
+  // Stored addresses carry no login; the renderer's <audio> and <img> get it from these hooks.
   installSourceAuth(mainWin.webContents.session);
   registerSourceIpc(
     mainWin,
@@ -2912,7 +3628,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     if (!fs.existsSync(targetPath)) {
       fs.mkdirSync(targetPath, { recursive: true });
     }
-    shell.openPath(targetPath);
+    void shell.openPath(targetPath);
     return { success: true };
   });
 
@@ -2930,6 +3646,8 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       };
     }
 
+    // Years and folders are literal: 1998 is not a typo for 1999, and one typo in a
+    // parent folder's name would match every path under it.
     const searchPattern = `%${query}%`;
     const exactQuery = query.toLowerCase();
 
@@ -2949,21 +3667,20 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
           ${TRACK_ARTIST_NAMES},
           Album.Id AS AlbumId,
           Album.Title AS AlbumTitle,
-          Genre.Name AS GenreName
+          Genre.Name AS GenreName,
+          fuzzy_rank(Track.Title, ?) AS MatchRank
         FROM Track
         JOIN TrackArtist ON Track.Id = TrackArtist.TrackId
         JOIN Artist AS Artist2 ON TrackArtist.ArtistId = Artist2.Id
         LEFT JOIN Album ON Track.AlbumId = Album.Id
         LEFT JOIN Genre ON Track.GenreId = Genre.Id
-        WHERE Track.Title LIKE ? COLLATE NOCASE
+        WHERE MatchRank IS NOT NULL
         GROUP BY Track.Id
-        ORDER BY 
-          CASE WHEN LOWER(Track.Title) = ? THEN 0 ELSE 1 END,
-          Track.Title COLLATE NOCASE
+        ORDER BY MatchRank, Track.Title COLLATE NOCASE
         LIMIT 10
       `
         )
-        .all(searchPattern, exactQuery);
+        .all(query);
 
       const albums = db
         .prepare(
@@ -2978,19 +3695,18 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
             MIN(CAST(Track.Year AS INTEGER))
           ) AS ReleaseYear,
           Artist.Name AS ArtistName,
-          COUNT(Track.Id) AS SongCount
+          COUNT(Track.Id) AS SongCount,
+          fuzzy_rank(Album.Title, ?) AS MatchRank
         FROM Album
         LEFT JOIN Artist ON Album.ArtistId = Artist.Id
         LEFT JOIN Track ON Album.Id = Track.AlbumId
-        WHERE Album.Title LIKE ? COLLATE NOCASE
+        WHERE MatchRank IS NOT NULL
         GROUP BY Album.Id
-        ORDER BY 
-          CASE WHEN LOWER(Album.Title) = ? THEN 0 ELSE 1 END,
-          Album.Title COLLATE NOCASE
+        ORDER BY MatchRank, Album.Title COLLATE NOCASE
         LIMIT 10
       `
         )
-        .all(searchPattern, exactQuery);
+        .all(query);
 
       const artists = db
         .prepare(
@@ -2999,20 +3715,19 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
           Artist.Id,
           Artist.Name,
           Artist.ProfileImgUri,
-          COUNT(DISTINCT TrackArtist.TrackId) AS SongCount
+          COUNT(DISTINCT TrackArtist.TrackId) AS SongCount,
+          fuzzy_rank(Artist.Name, ?) AS MatchRank
         FROM Artist
         LEFT JOIN TrackArtist ON Artist.Id = TrackArtist.ArtistId
         LEFT JOIN Track ON TrackArtist.TrackId = Track.Id
-        WHERE Artist.Name LIKE ? COLLATE NOCASE
+        WHERE MatchRank IS NOT NULL
         GROUP BY Artist.Id
         HAVING COUNT(DISTINCT TrackArtist.TrackId) > 0
-        ORDER BY 
-          CASE WHEN LOWER(Artist.Name) = ? THEN 0 ELSE 1 END,
-          Artist.Name COLLATE NOCASE
+        ORDER BY MatchRank, Artist.Name COLLATE NOCASE
         LIMIT 10
       `
         )
-        .all(searchPattern, exactQuery);
+        .all(query);
 
       const albumArtists = db
         .prepare(
@@ -3021,20 +3736,19 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
           Artist.Id,
           Artist.Name,
           Artist.ProfileImgUri,
-          COUNT(DISTINCT AlbumArtist.AlbumId) AS AlbumCount
+          COUNT(DISTINCT AlbumArtist.AlbumId) AS AlbumCount,
+          fuzzy_rank(Artist.Name, ?) AS MatchRank
         FROM Artist
         JOIN AlbumArtist ON Artist.Id = AlbumArtist.ArtistId
         LEFT JOIN Album ON AlbumArtist.AlbumId = Album.Id
-        WHERE Artist.Name LIKE ? COLLATE NOCASE
+        WHERE MatchRank IS NOT NULL
         GROUP BY Artist.Id
         HAVING COUNT(DISTINCT AlbumArtist.AlbumId) > 0
-        ORDER BY 
-          CASE WHEN LOWER(Artist.Name) = ? THEN 0 ELSE 1 END,
-          Artist.Name COLLATE NOCASE
+        ORDER BY MatchRank, Artist.Name COLLATE NOCASE
         LIMIT 10
       `
         )
-        .all(searchPattern, exactQuery);
+        .all(query);
 
       const genres = db
         .prepare(
@@ -3042,18 +3756,17 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         SELECT
           Genre.Id,
           Genre.Name,
-          COUNT(Track.Id) AS SongCount
+          COUNT(Track.Id) AS SongCount,
+          fuzzy_rank(Genre.Name, ?) AS MatchRank
         FROM Genre
         LEFT JOIN Track ON Genre.Id = Track.GenreId
-        WHERE Genre.Name LIKE ? COLLATE NOCASE
+        WHERE MatchRank IS NOT NULL
         GROUP BY Genre.Id
-        ORDER BY 
-          CASE WHEN LOWER(Genre.Name) = ? THEN 0 ELSE 1 END,
-          Genre.Name COLLATE NOCASE
+        ORDER BY MatchRank, Genre.Name COLLATE NOCASE
         LIMIT 10
       `
         )
-        .all(searchPattern, exactQuery);
+        .all(query);
 
       const years = db
         .prepare(
@@ -3093,18 +3806,17 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         SELECT
           Playlist.Id,
           Playlist.Name,
-          (SELECT COUNT(*) FROM PlaylistTrack WHERE PlaylistId = Playlist.Id) AS SongCount
+          (SELECT COUNT(*) FROM PlaylistTrack WHERE PlaylistId = Playlist.Id) AS SongCount,
+          fuzzy_rank(Playlist.Name, ?) AS MatchRank
         FROM Playlist
-        WHERE Playlist.Name LIKE ? COLLATE NOCASE
-        ORDER BY
-          CASE WHEN LOWER(Playlist.Name) = ? THEN 0 ELSE 1 END,
-          Playlist.Name COLLATE NOCASE
+        WHERE MatchRank IS NOT NULL
+        ORDER BY MatchRank, Playlist.Name COLLATE NOCASE
         LIMIT 10
       `
         )
-        .all(searchPattern, exactQuery);
+        .all(query);
 
-      const normalizeTrackNumber = (trackNumber: any) => {
+      const normalizeTrackNumber = (trackNumber: unknown) => {
         if (trackNumber === null || trackNumber === undefined || trackNumber === '') return null;
         const str = String(trackNumber);
         const num = parseInt(str.split('/')[0], 10);
@@ -3169,7 +3881,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       };
 
       return results;
-    } catch (error) {
+    } catch {
       return {
         songs: [],
         albums: [],
@@ -3193,71 +3905,8 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
       console.warn('Failed to apply window scale on load:', err);
     }
 
-    if (activeScanWorker) return;
-
-    const folders = db.prepare('SELECT * FROM MusicFolder').all();
-    if (!folders.length) return;
-
-    const config = {
-      APP_CONF_FOLDER,
-      MUSIC_DIR,
-      ALBUM_ART_DIR,
-      ARTIST_ART_DIR,
-    };
-
-    const settings = readSettingsFile();
-
-    activeScanWorker = utilityProcess.fork(path.join(__dirname, 'musicScanWorker.js'));
-    activeScanMode = 'basic';
-    // Use basic/optimistic scan on startup — only process new files, skip known ones
-    activeScanWorker.postMessage({
-      folders,
-      config,
-      mode: 'basic',
-      librarySettings: settings.library,
-    });
-    sendMessageToRendererProcess(mainWin, 'scan-start', 'basic');
-
-    activeScanWorker.on('message', rawMsg => {
-      const msg = rawMsg as {
-        type?: string;
-        success?: boolean;
-        scanned?: number;
-        removed?: number;
-        total?: number;
-        processed?: number;
-        error?: string;
-      };
-      if (msg.type === 'progress') {
-        sendMessageToRendererProcess(mainWin, 'scan-progress', {
-          scanned: msg.scanned,
-          total: msg.total,
-          processed: msg.processed,
-        });
-      } else if (msg.success) {
-        const scanned = msg.scanned ?? 0;
-        const removed = msg.removed ?? 0;
-        console.log(`[Auto-scan] +${scanned} new, -${removed} removed.`);
-        const restored = restorePendingFavourites();
-        if (scanned > 0 || removed > 0 || restored > 0) {
-          sendMessageToRendererProcess(mainWin, 'library-updated', { scanned, removed });
-        }
-        activeScanWorker = null;
-        activeScanMode = null;
-      }
-    });
-    activeScanWorker.on('exit', (code: number) => {
-      console.log(`[Auto-scan] Worker exited with code ${code}`);
-      activeScanWorker = null;
-      activeScanMode = null;
-      sendMessageToRendererProcess(mainWin, 'scan-end', null);
-    });
-    activeScanWorker.on('error', err => {
-      console.error('[Auto-scan] Worker error:', err);
-      activeScanWorker = null;
-      activeScanMode = null;
-      sendMessageToRendererProcess(mainWin, 'scan-end', null);
-    });
+    // Basic scan on startup: only new files are processed, known ones are skipped.
+    spawnScanWorker('basic').catch(err => console.error('[Auto-scan] Scan error:', err));
   });
 
   // ── Track DB info for Info/Tags dialog ───────────────────────────────────
@@ -3297,12 +3946,12 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
   // handlers, and this URL comes from renderer-side data.
   ipcMain.on('open-external', (_, { url }: { url: string }) => {
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
-    shell.openExternal(url);
+    shell.openExternal(url).catch(err => console.warn('[open-external]', err));
   });
 
   ipcMain.on('reveal-folder', (_, { folderPath }: { folderPath: string }) => {
     if (!folderPath) return;
-    shell.openPath(folderPath);
+    void shell.openPath(folderPath);
   });
 
   // ── Discord Rich Presence IPC ─────────────────────────────────────────────
@@ -3319,7 +3968,7 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
         duration: number;
       }
     ) => {
-      updatePresence(data);
+      if (!isPrivate()) updatePresence(data);
     }
   );
 
@@ -3391,12 +4040,12 @@ export default function mainIpcs(mainWin, overlayEntry: string) {
     (_, { provider, enabled }: { provider: ScrobbleProvider; enabled: boolean }) =>
       setScrobblerEnabled(provider, enabled)
   );
-  ipcMain.on('scrobbler-now-playing', (_, track: ScrobblePayload) =>
-    scrobblerNowPlaying(withResolvedArtists(track))
-  );
-  ipcMain.on('scrobbler-scrobble', (_, track: ScrobblePayload) =>
-    scrobbleTrack(withResolvedArtists(track))
-  );
+  ipcMain.on('scrobbler-now-playing', (_, track: ScrobblePayload) => {
+    if (!isPrivate()) scrobblerNowPlaying(withResolvedArtists(track));
+  });
+  ipcMain.on('scrobbler-scrobble', (_, track: ScrobblePayload) => {
+    if (!isPrivate()) scrobbleTrack(withResolvedArtists(track));
+  });
 
   initScrobbler();
 }

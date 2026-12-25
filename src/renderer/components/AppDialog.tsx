@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  alpha,
   Box,
   Dialog,
   DialogContent,
@@ -26,6 +27,7 @@ interface AppDialogProps {
   dividers?: boolean;
   contentSx?: SxProps<Theme>;
   onEntered?: () => void;
+  onExited?: () => void;
 }
 
 const AppDialog: React.FC<AppDialogProps> = ({
@@ -42,6 +44,7 @@ const AppDialog: React.FC<AppDialogProps> = ({
   dividers = true,
   contentSx,
   onEntered,
+  onExited,
 }) => {
   const isPhone = useMediaQuery((theme: Theme) => theme.breakpoints.down('md'));
   const contentRef = React.useRef<HTMLDivElement>(null);
@@ -62,7 +65,7 @@ const AppDialog: React.FC<AppDialogProps> = ({
       PaperProps={{
         sx: {
           flex: 1,
-          border: (theme: Theme) => `1px solid ${theme.palette.surfaces.glassBorder}`,
+          overflow: 'hidden',
         },
       }}
       slotProps={{
@@ -80,6 +83,7 @@ const AppDialog: React.FC<AppDialogProps> = ({
           onEntered?.();
         },
         onExit: () => setEntered(false),
+        onExited,
       }}
     >
       {(title || headerAction) && (
@@ -90,7 +94,6 @@ const AppDialog: React.FC<AppDialogProps> = ({
           sx={{
             pt: 1.5,
             px: 1.5,
-            backgroundColor: (theme: Theme) => theme.palette.background.paper,
           }}
         >
           <Typography variant="body1" sx={{ fontWeight: 600, pl: 0.5, fontSize: 18 }}>
@@ -105,7 +108,6 @@ const AppDialog: React.FC<AppDialogProps> = ({
         ref={contentRef}
         dividers={dividers}
         sx={{
-          backgroundColor: (theme: Theme) => theme.palette.background.paper,
           borderColor: (theme: Theme) => theme.palette.surfaces.glassBorder,
           borderTop: 'none',
           p: 2,
@@ -124,9 +126,24 @@ const AppDialog: React.FC<AppDialogProps> = ({
             display: 'grid',
             gridAutoFlow: 'column',
             gridAutoColumns: '1fr',
+            alignItems: 'center',
             gap: 1,
-            backgroundColor: (theme: Theme) => theme.palette.surfaces.listHeader,
+            // Translucent, so the dialog's acrylic shows through.
+            backgroundColor: (theme: Theme) => alpha(theme.palette.surfaces.listHeader, 0.6),
             '& .MuiButton-root': { width: '100%' },
+            // An outline alone disappears against the tinted footer.
+            '& .MuiButton-outlined.MuiButton-colorPrimary': {
+              color: 'text.primary',
+              bgcolor: 'surfaces.elevated',
+              borderColor: 'divider',
+              '&:hover': {
+                bgcolor: 'surfaces.elevated',
+                borderColor: 'divider',
+                backgroundImage: (theme: Theme) =>
+                  `linear-gradient(${theme.palette.action.hover}, ${theme.palette.action.hover})`,
+              },
+              '&.Mui-disabled': { color: 'action.disabled' },
+            },
           }}
         >
           {actions}

@@ -9,6 +9,7 @@ import {
   LIBREFM_API_SECRET,
 } from '../../config/constants';
 import { lastfmSignature } from '../utils/scrobbleSig';
+import { isSealed, openSecret, protectionEnabled, sealSecret } from '../utils/secrets';
 import {
   primaryArtist,
   audioscrobblerParams,
@@ -54,7 +55,7 @@ export interface ScrobbleTrack {
 
 interface ProviderState {
   enabled: boolean;
-  /** AudioScrobbler session key, or ListenBrainz user token. */
+  /** AudioScrobbler session key, or ListenBrainz user token. Sealed; read via credentialFor. */
   credential: string | null;
   username: string | null;
   /** Server root for the self-hosted providers; null for the fixed ones. */
@@ -140,7 +141,7 @@ function load(): ScrobblerState {
   try {
     parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
   } catch {
-    /* missing or corrupt — start clean */
+    /* missing or corrupt: start clean */
   }
   const next = {} as ScrobblerState;
   for (const p of SCROBBLE_PROVIDERS) {
@@ -149,6 +150,39 @@ function load(): ScrobblerState {
   }
   state = next;
   return state;
+}
+
+export const hasSealedScrobblerCredential = (): boolean =>
+  SCROBBLE_PROVIDERS.some(p => isSealed(load()[p].credential));
+
+export function resealScrobblerCredentials(): number {
+  const s = load();
+  const protect = protectionEnabled();
+  let locked = 0;
+  let changed = false;
+  for (const p of SCROBBLE_PROVIDERS) {
+    const { credential } = s[p];
+    if (!credential || isSealed(credential) === protect) continue;
+    const next = protect ? sealSecret(credential) : openSecret(credential);
+    if (next === null) {
+      locked++;
+    } else if (next !== credential) {
+      s[p].credential = next;
+      changed = true;
+    }
+  }
+  if (changed) save();
+  return locked;
+}
+
+/** 'retry' when the keyring won't decrypt, so the queue waits for it to unlock. */
+function credentialFor(provider: ScrobbleProvider): string | 'drop' | 'retry' {
+  const sealed = load()[provider].credential;
+  if (!sealed) return 'drop';
+  const credential = openSecret(sealed);
+  if (credential) return credential;
+  noteError(provider, "Couldn't read the saved sign-in from the system keyring.");
+  return 'retry';
 }
 
 function save(): void {
@@ -210,11 +244,19 @@ interface ScrobblerApiError extends Error {
   code?: number;
 }
 
+/** The fields read here; Last.fm and Libre.fm send more. */
+interface AudioscrobblerResponse {
+  error?: number | string;
+  message?: string;
+  token?: string;
+  session?: { key?: string; name?: string };
+}
+
 /** Throws with `.code` set for API-level errors, without it for transport failures. */
 async function audioscrobblerRequest(
   provider: ScrobbleProvider,
   params: Record<string, string>
-): Promise<Record<string, any>> {
+): Promise<AudioscrobblerResponse> {
   const root = apiRoot(provider);
   if (!root) throw new Error('Set this server’s address first.');
   const { key, secret } = apiCredentials(provider);
@@ -225,7 +267,7 @@ async function audioscrobblerRequest(
     format: 'json',
   });
   const res = await fetch(root, { method: 'POST', body });
-  const json = (await res.json().catch(() => null)) as Record<string, any> | null;
+  const json = (await res.json().catch(() => null)) as AudioscrobblerResponse | null;
   if (!json) throw new Error(`${PROVIDER_CONFIG[provider].label} returned HTTP ${res.status}`);
   if (json.error) {
     const err: ScrobblerApiError = new Error(json.message || `Error ${json.error}`);
@@ -248,8 +290,8 @@ async function submitAudioscrobbler(
   tracks: ScrobbleTrack[],
   nowPlaying: boolean
 ): Promise<SubmitResult> {
-  const credential = load()[provider].credential;
-  if (!credential) return 'drop';
+  const credential = credentialFor(provider);
+  if (credential === 'drop' || credential === 'retry') return credential;
 
   const params = audioscrobblerParams(tracks, nowPlaying, credential);
 
@@ -272,9 +314,10 @@ async function submitListenBrainz(
   tracks: ScrobbleTrack[],
   nowPlaying: boolean
 ): Promise<SubmitResult> {
-  const credential = load()[provider].credential;
+  const credential = credentialFor(provider);
   const root = apiRoot(provider);
-  if (!credential || !root) return 'drop';
+  if (!root) return 'drop';
+  if (credential === 'drop' || credential === 'retry') return credential;
 
   try {
     const res = await fetch(`${root}/submit-listens`, {
@@ -330,7 +373,7 @@ export async function flushScrobbles(): Promise<void> {
           save();
           break;
         }
-        // 'ok' and 'drop' both consume the batch — a rejected batch would be
+        // 'ok' and 'drop' both consume the batch; a rejected batch would be
         // rejected forever and block everything queued behind it.
         st.queue.splice(0, batch.length);
         save();
@@ -394,11 +437,11 @@ export async function finishWebAuth(provider: ScrobbleProvider): Promise<Scrobbl
   const token = pendingTokens.get(provider);
   if (!token) throw new Error('Start the connection first.');
   const json = await audioscrobblerRequest(provider, { method: 'auth.getSession', token });
-  const key = json.session?.key as string | undefined;
+  const key = json.session?.key;
   if (!key) throw new Error('The server did not return a session.');
   pendingTokens.delete(provider);
   const st = load()[provider];
-  st.credential = key;
+  st.credential = sealSecret(key);
   st.username = (json.session?.name as string) ?? null;
   st.enabled = true;
   st.lastError = null;
@@ -429,10 +472,14 @@ export async function connectWithToken(
   const res = await fetch(`${root}/validate-token`, {
     headers: { Authorization: `Token ${trimmed}` },
   });
-  const json = (await res.json().catch(() => null)) as Record<string, any> | null;
+  const json = (await res.json().catch(() => null)) as {
+    valid?: boolean;
+    message?: string;
+    user_name?: string;
+  } | null;
   if (!res.ok || !json?.valid) throw new Error(json?.message || 'The server rejected that token.');
   const st = load()[provider];
-  st.credential = trimmed;
+  st.credential = sealSecret(trimmed);
   st.username = (json.user_name as string) ?? null;
   st.enabled = true;
   st.lastError = null;
@@ -460,7 +507,7 @@ export function setScrobblerEnabled(provider: ScrobbleProvider, enabled: boolean
   return getScrobblerStatus();
 }
 
-/** Fire-and-forget "listening now" ping. Not queued — it's worthless once stale. */
+/** Fire-and-forget "listening now" ping. Not queued; it's worthless once stale. */
 export function scrobblerNowPlaying(track: ScrobbleTrack): void {
   if (!track?.track || !primaryArtist(track)) return;
   const s = load();

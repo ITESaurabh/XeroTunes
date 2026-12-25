@@ -1,176 +1,304 @@
-import React, { useCallback, useContext, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
   Card,
-  CardActionArea,
-  CircularProgress,
-  IconButton,
+  Chip,
+  LinearProgress,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
   Stack,
   Step,
   StepLabel,
   Stepper,
   Typography,
-  useTheme,
+  styled,
+  useMediaQuery,
 } from '@mui/material';
-import { motion } from 'motion/react';
+import type { PaletteMode } from '@mui/material';
+import { motion, useReducedMotion } from 'motion/react';
+import { Icon, type IconifyIcon } from '@iconify/react';
 import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
-import LightModeRounded from '@mui/icons-material/LightModeRounded';
-import DarkModeRounded from '@mui/icons-material/DarkModeRounded';
-import SettingsBrightnessRounded from '@mui/icons-material/SettingsBrightnessRounded';
-import CreateNewFolderRounded from '@mui/icons-material/CreateNewFolderRounded';
-import FolderRounded from '@mui/icons-material/FolderRounded';
-import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
-import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
-import LibraryMusicRounded from '@mui/icons-material/LibraryMusicRounded';
+import systemModeIcon from '@iconify/icons-fluent/dark-theme-24-regular';
+import lightModeIcon from '@iconify/icons-fluent/weather-sunny-24-regular';
+import darkModeIcon from '@iconify/icons-fluent/weather-moon-24-regular';
+import pickedIcon from '@iconify/icons-fluent/checkmark-circle-20-filled';
+import restoreIcon from '@iconify/icons-fluent/archive-20-regular';
+import chevronRightIcon from '@iconify/icons-fluent/chevron-right-20-regular';
+import appearanceIcon from '@iconify/icons-fluent/color-24-regular';
+import musicIcon from '@iconify/icons-fluent/music-note-2-24-regular';
+import onlineIcon from '@iconify/icons-fluent/globe-24-regular';
+import playbackIcon from '@iconify/icons-fluent/speaker-2-24-regular';
+import folderSyncIcon from '@iconify/icons-fluent/folder-sync-24-regular';
+import lyricsIcon from '@iconify/icons-fluent/text-quote-24-regular';
+import artistIcon from '@iconify/icons-fluent/mic-24-regular';
+import scrobbleIcon from '@iconify/icons-fluent/cloud-sync-24-regular';
+import crossfadeIcon from '@iconify/icons-fluent/arrow-swap-24-regular';
+import timerIcon from '@iconify/icons-fluent/timer-24-regular';
+import gaugeIcon from '@iconify/icons-fluent/gauge-24-regular';
+import shuffleIcon from '@iconify/icons-fluent/arrow-shuffle-24-regular';
+import closeWindowIcon from '@iconify/icons-fluent/dismiss-square-24-regular';
+import DiscordIcon from 'svg-react-loader?name=DiscordIcon!../../assets/svgs/discord-logo.svg';
+import peekUpSmile from '../../assets/mascot/rei-peek-up-smile.png';
 import XeroLogoMark from '../components/XeroLogoMark';
+import AppDialog from '../components/AppDialog';
+import FloatingScrollbar from '../components/FloatingScrollbar';
+import MusicSourcesSection from '../components/MusicSourcesSection';
+import XTSwitch from '../components/XTSwitch';
 import { useIpc } from '../state/ipc';
 import { store } from '../utils/store';
-import { completeOnboarding, getThemeMode } from '../utils/LocStoreUtil';
-import { ThemeMode } from '../../config/app_settings';
+import { moodScan } from '../utils/moodScan';
+import { refreshSmartShuffle } from '../utils/smartShuffle';
+import { useBackupDialog } from '../utils/useBackupDialog';
+import {
+  completeOnboarding,
+  getAllThemes,
+  getArtistImageFetchingEnabled,
+  getCloseToTray,
+  getDiscordEnabled,
+  getLrclibLookup,
+  getNormalization,
+  getSettings,
+  getThemeMode,
+  getTransitionSettings,
+  getWatchFolders,
+  setArtistImageFetchingEnabled,
+  setCloseToTray,
+  setDiscordEnabled,
+  setLrclibLookup,
+  setMoodAnalysisEnabled,
+  setNormalization,
+  setSmartRecommendationsEnabled,
+  setSmartShuffleEnabled,
+  setTransitionSettings,
+  setWatchFolders,
+} from '../utils/LocStoreUtil';
+import type { ThemeMode } from '../../config/app_settings';
+import { surfacesFor, type AppTheme } from '../../config/theme';
+import { TRANSITION_RANGES, type TransitionSettings } from '../../config/transitions';
+import type { ScrobblerStatus } from '../../main/modules/Scrobbler';
+import OnlineTagsSettings from './settings/OnlineTagsSettings';
+import PlaybackHistorySettings from './settings/PlaybackHistorySettings';
+import ScrobblingSettings from './settings/ScrobblingSettings';
+import { NORMALIZATION_CHOICES } from './settings/PlaybackPage';
+import { AUTO_CHOICES } from './settings/TransitionsPage';
+import { ChoiceSelect, SettingsRow, SliderSubRow } from './settings/SettingsList';
+import { DRILL, DRILL_X } from './settings/settingsSx';
+import { setupSummary, type SetupExtras } from './onboardingSummary';
 
 interface OnboardingProps {
   onFinish: () => void;
 }
 
-interface MusicFolder {
-  Id: string | number;
-  Uri: string;
-  Name?: string;
-  ItemsCount?: number;
-}
+const ORDER = ['greeting', 'appearance', 'music', 'online', 'playback', 'done'] as const;
+type StepId = (typeof ORDER)[number];
 
-type Step_ = 'greeting' | 'theme' | 'folders' | 'scan' | 'done';
+const SETUP_STEPS = [
+  { id: 'appearance', label: 'Appearance', icon: appearanceIcon },
+  { id: 'music', label: 'Music', icon: musicIcon },
+  { id: 'online', label: 'Online', icon: onlineIcon },
+  { id: 'playback', label: 'Playback', icon: playbackIcon },
+] as const;
 
-const STEPPER_STEPS = ['Theme', 'Folders', 'Scan'] as const;
-const STEP_INDEX: Partial<Record<Step_, number>> = { theme: 0, folders: 1, scan: 2 };
-
-const SUPPORTED_FORMATS = ['MP3', 'FLAC', 'WAV', 'AAC', 'OGG', 'M4A'];
-
-const THEME_OPTIONS: {
-  mode: ThemeMode;
-  label: string;
-  description: string;
-  Icon: typeof LightModeRounded;
-}[] = [
-  {
-    mode: 0,
-    label: 'Auto',
-    description: 'Follow the system appearance',
-    Icon: SettingsBrightnessRounded,
-  },
-  { mode: 2, label: 'Dark', description: 'Easy on the eyes at night', Icon: DarkModeRounded },
-  { mode: 1, label: 'Light', description: 'Bright and crisp', Icon: LightModeRounded },
+const THEME_MODES: { mode: ThemeMode; label: string; icon: IconifyIcon }[] = [
+  { mode: 0, label: 'System', icon: systemModeIcon },
+  { mode: 1, label: 'Light', icon: lightModeIcon },
+  { mode: 2, label: 'Dark', icon: darkModeIcon },
 ];
 
-const Onboarding: React.FC<OnboardingProps> = ({ onFinish }) => {
-  const theme = useTheme();
-  const { state, dispatch } = useContext(store);
-  const { invokeEventToMainProcess } = useIpc();
+const COLUMN = { width: '100%', maxWidth: 760, mx: 'auto' } as const;
 
-  const [step, setStep] = useState<Step_>('greeting');
-  const [themeMode, setThemeModeState] = useState<ThemeMode>(getThemeMode());
-  const [folders, setFolders] = useState<MusicFolder[]>([]);
-  const [skipped, setSkipped] = useState(false);
-  const [scanDone, setScanDone] = useState(false);
-
-  const loadFolders = useCallback(() => {
-    invokeEventToMainProcess('get-music-folders', undefined)
-      .then(data => setFolders((data as MusicFolder[]) ?? []))
-      .catch(() => undefined);
-  }, [invokeEventToMainProcess]);
-
-  useEffect(() => {
-    loadFolders();
-  }, [loadFolders]);
-
-  const handleThemePick = useCallback(
-    (mode: ThemeMode) => {
-      setThemeModeState(mode);
-      dispatch({ type: 'SET_THEME_MODE', payload: mode });
-    },
-    [dispatch]
+/** The heading takes focus, so a screen reader reads out the new step. */
+function StepPage({
+  title,
+  text,
+  children,
+}: {
+  title: string;
+  text: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  return (
+    <Box sx={COLUMN}>
+      <Typography
+        ref={heading}
+        tabIndex={-1}
+        variant="h4"
+        component="h1"
+        sx={{ fontWeight: 600, outline: 'none' }}
+      >
+        {title}
+      </Typography>
+      <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
+        {text}
+      </Typography>
+      {children}
+    </Box>
   );
+}
 
-  const handleAddFolder = useCallback(() => {
-    // Skip the per-add scan; the scan step scans every folder in one pass.
-    invokeEventToMainProcess('add-music-folder', { skipScan: true })
-      .then(() => loadFolders())
-      .catch(() => undefined);
-  }, [invokeEventToMainProcess, loadFolders]);
+// Rows with options are bold with a gap below, for Settings. Here all rows match.
+const rowGroupSx = {
+  '& > li': { mb: 0 },
+  '& > li > .MuiListItemText-root .MuiListItemText-primary': { fontWeight: 600 },
+  '& .MuiCollapse-wrapperInner > ul': { mb: 1.5 },
+};
 
-  const handleRemoveFolder = useCallback(
-    (id: string | number) => {
-      invokeEventToMainProcess('remove-music-folder', { Id: id })
-        .then(() => loadFolders())
-        .catch(() => undefined);
-    },
-    [invokeEventToMainProcess, loadFolders]
+function RowGroup({ title, children }: { title?: string; children: React.ReactNode }) {
+  return (
+    <Box sx={{ mb: 3 }}>
+      {title && (
+        <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, mb: 1 }}>
+          {title}
+        </Typography>
+      )}
+      <Card variant="outlined" sx={{ bgcolor: 'surfaces.elevated' }}>
+        <List sx={rowGroupSx}>{children}</List>
+      </Card>
+    </Box>
   );
+}
 
-  // Scan when the scan step opens: wait out any running scan, then run one pass
-  // over all folders. `scan-media` resolves on completion — our done signal.
-  // Deps are `[step]` only; a scan flag in there would let its own setState
-  // re-run the effect, whose cleanup cancels the in-flight routine.
-  useEffect(() => {
-    if (step !== 'scan') return;
-
-    let cancelled = false;
-    setScanDone(false);
-
-    const run = async () => {
-      let status = (await invokeEventToMainProcess('get-scan-status', undefined)) as {
-        isScanning: boolean;
-      } | null;
-      while (!cancelled && status?.isScanning) {
-        await new Promise(r => setTimeout(r, 400));
-        status = (await invokeEventToMainProcess('get-scan-status', undefined)) as {
-          isScanning: boolean;
-        } | null;
+function SwitchRow({
+  icon,
+  title,
+  description,
+  get,
+  set,
+}: {
+  icon: IconifyIcon | React.ReactElement;
+  title: React.ReactNode;
+  description: string;
+  get: () => boolean;
+  set: (_on: boolean) => void;
+}) {
+  const id = React.useId();
+  const [on, setOn] = useState(get);
+  return (
+    <SettingsRow
+      icon={icon}
+      titleId={id}
+      title={title}
+      description={description}
+      control={
+        <XTSwitch
+          checked={on}
+          inputProps={{ 'aria-labelledby': id }}
+          onChange={e => {
+            setOn(e.target.checked);
+            set(e.target.checked);
+          }}
+        />
       }
-      if (cancelled) return;
-      await invokeEventToMainProcess('scan-media', undefined);
-      if (!cancelled) setScanDone(true);
-    };
-    run().catch(() => {
-      if (!cancelled) setScanDone(true);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [step]);
-
-  const finish = useCallback(
-    (wasSkipped: boolean) => {
-      // Skipping bypasses the scan step, so scan any added folders on the way out.
-      if (wasSkipped && folders.length > 0) {
-        invokeEventToMainProcess('scan-media', undefined).catch(() => undefined);
-      }
-      completeOnboarding({ skipped: wasSkipped });
-      onFinish();
-    },
-    [onFinish, folders.length, invokeEventToMainProcess]
+    />
   );
+}
 
-  const skipSetup = useCallback(() => {
-    setSkipped(true);
-    setStep('done');
-  }, []);
+/** The input covers the card, so arrow keys and screen readers work as usual. */
+const PickCard = styled('label')(({ theme }) => {
+  const { primary, surfaces, action } = theme.palette;
+  return {
+    position: 'relative',
+    overflow: 'hidden',
+    borderRadius: theme.shape.borderRadius,
+    border: `1px solid ${surfaces.glassBorder}`,
+    backgroundColor: surfaces.elevated,
+    transition: 'border-color 150ms, box-shadow 150ms',
+    '& input': {
+      position: 'absolute',
+      inset: 0,
+      width: '100%',
+      height: '100%',
+      margin: 0,
+      opacity: 0,
+      cursor: 'pointer',
+    },
+    '&:hover:not(:has(:disabled))': { backgroundImage: `linear-gradient(${action.hover} 0 0)` },
+    '&:has(:checked)': { borderColor: primary.main, boxShadow: `0 0 0 1px ${primary.main}` },
+    '&:has(:focus-visible)': { outline: `2px solid ${primary.main}`, outlineOffset: 3 },
+    '&:has(:disabled) input': { cursor: 'default' },
+    '&:has(:disabled:not(:checked))': { opacity: 0.4 },
+    '& .picked': { color: primary.main, visibility: 'hidden', flexShrink: 0 },
+    '&:has(:checked) .picked': { visibility: 'visible' },
+  };
+});
 
-  const scanProgress = state.scanProgress;
-  const percent =
-    scanProgress && scanProgress.total > 0
-      ? Math.min(100, Math.round((scanProgress.processed / scanProgress.total) * 100))
-      : 0;
-  const trackCount = state.libraryStats?.songs ?? 0;
+function ThemePreview({ theme, mode }: { theme: AppTheme; mode: PaletteMode }) {
+  const c = theme[theme.only ?? mode];
+  const s = surfacesFor(c, theme.only ?? mode, theme.highContrast);
+  return (
+    <svg viewBox="0 0 220 112" aria-hidden style={{ display: 'block', width: '100%' }}>
+      <rect width="220" height="112" fill={c.backgroundDefault} />
+      <rect x="10" y="14" width="54" height="10" rx="5" fill={c.primary} opacity="0.4" />
+      <rect x="10" y="30" width="54" height="10" rx="5" fill={c.textPrimary} opacity="0.16" />
+      <rect x="10" y="46" width="54" height="10" rx="5" fill={c.textPrimary} opacity="0.16" />
+      <rect
+        x="74.5"
+        y="8.5"
+        width="160"
+        height="120"
+        rx="7"
+        fill={c.backgroundPaper}
+        stroke={s.glassBorder}
+      />
+      <rect x="86" y="20" width="86" height="5" rx="2.5" fill={c.textPrimary} opacity="0.7" />
+      <rect x="86" y="32" width="112" height="5" rx="2.5" fill={c.textPrimary} opacity="0.3" />
+      <rect x="86" y="44" width="72" height="5" rx="2.5" fill={c.textPrimary} opacity="0.3" />
+      <rect
+        x="8.5"
+        y="76.5"
+        width="203"
+        height="26"
+        rx="13"
+        fill={s.elevated}
+        stroke={s.glassBorder}
+      />
+      <circle cx="22" cy="89.5" r="8" fill={c.primary} />
+      <rect x="40" y="88" width="158" height="3" rx="1.5" fill={c.textPrimary} opacity="0.22" />
+      <rect x="40" y="88" width="70" height="3" rx="1.5" fill={c.primary} />
+    </svg>
+  );
+}
 
-  const stepperIndex = STEP_INDEX[step];
+/** Reads the store here, not in Onboarding, because it changes on every scanned file. */
+function ScanStatus({ waiting }: { waiting: boolean }) {
+  const { state } = useContext(store);
+  if (!waiting && !state.isScanningLibrary && !state.isSyncing) return null;
+  const p = state.scanProgress;
+  const total = p?.total ?? 0;
+  return (
+    <Box sx={{ width: { xs: '100%', sm: 200 }, order: { xs: -1, sm: 0 } }}>
+      <LinearProgress
+        aria-label="Scanning your music"
+        variant={p && total > 0 ? 'determinate' : 'indeterminate'}
+        value={p && total > 0 ? Math.min(100, (p.processed / total) * 100) : 0}
+        sx={{ borderRadius: 1 }}
+      />
+      <Typography
+        variant="caption"
+        component="div"
+        color="text.secondary"
+        noWrap
+        sx={{ mt: 0.5, fontVariantNumeric: 'tabular-nums' }}
+      >
+        {p && total > 0
+          ? `${p.processed.toLocaleString()} of ${total.toLocaleString()}${p.source?.name ? ` from ${p.source.name}` : ' tracks'}`
+          : 'Scanning your music…'}
+      </Typography>
+    </Box>
+  );
+}
 
-  // ── Panels ──────────────────────────────────────────────────────────────────
-  const renderGreeting = () => (
-    <Stack alignItems="center" textAlign="center" sx={{ maxWidth: 540, px: 2 }}>
+function Greeting({ onStart, onSkip }: { onStart: () => void; onSkip: () => void }) {
+  const { openBackupDialog, backupBusy, backupDialog } = useBackupDialog();
+  return (
+    <Stack alignItems="center" textAlign="center" sx={{ maxWidth: 540, m: 'auto' }}>
       <Box sx={{ mb: 4 }}>
         <XeroLogoMark style={{ width: 120, height: 120 }} />
       </Box>
@@ -183,363 +311,525 @@ const Onboarding: React.FC<OnboardingProps> = ({ onFinish }) => {
       </Typography>
       <Typography
         variant="h6"
+        component="p"
         color="text.secondary"
         sx={{ fontWeight: 400, lineHeight: 1.6, maxWidth: 440, mb: 5 }}
       >
-        A theme, your music folders, one quick scan. Then XeroTunes is yours to play with.
+        Your look, your music, what goes online and how it plays. Skip any of it and change it
+        later.
       </Typography>
 
-      <Stack spacing={1.5} alignItems="center">
+      <Stack
+        spacing={1.5}
+        alignItems="center"
+        sx={{ '& > button': { minWidth: 250, borderRadius: 10 } }}
+      >
         <Button
           variant="contained"
-          disableElevation
           size="large"
+          fullWidth
           endIcon={<ArrowForwardRounded />}
-          onClick={() => setStep('theme')}
-          sx={{ width: '100%', minWidth: 250, borderRadius: 10 }}
+          onClick={onStart}
         >
           Let&apos;s roll
         </Button>
         <Button
-          variant="text"
-          color="inherit"
-          sx={{ width: '100%', minWidth: 250, borderRadius: 10 }}
-          onClick={skipSetup}
+          size="large"
+          fullWidth
+          startIcon={<Icon icon={restoreIcon} />}
+          disabled={backupBusy}
+          onClick={() => void openBackupDialog('restore')}
         >
+          Restore a backup
+        </Button>
+        <Button variant="text" color="inherit" fullWidth onClick={onSkip}>
           Skip setup
         </Button>
       </Stack>
+      {backupDialog}
     </Stack>
   );
+}
 
-  const renderTheme = () => (
-    <Stack spacing={3} sx={{ width: '100%', maxWidth: 680 }}>
-      <Box textAlign="center">
-        <Typography variant="h4" sx={{ fontWeight: 600 }}>
-          Pick your vibe
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          You can change this any time in Settings.
-        </Typography>
-      </Box>
+function AppearanceStep() {
+  const { state, dispatch } = useContext(store);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(getThemeMode);
+  const [themes] = useState(getAllThemes);
+  const systemIsDark = useMediaQuery('(prefers-color-scheme: dark)');
+
+  const locked = state.appTheme.only;
+  const shownMode = locked ? (locked === 'dark' ? 2 : 1) : themeMode;
+  // A one-mode theme doesn't change the choice above, so the other previews keep to it.
+  const previewMode = themeMode === 2 || (themeMode === 0 && systemIsDark) ? 'dark' : 'light';
+
+  return (
+    <StepPage
+      title="Pick your vibe"
+      text="Though you can also make your own theme in Settings later."
+    >
       <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-          gap: 2,
-        }}
+        role="radiogroup"
+        aria-label="Theme"
+        sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.5 }}
       >
-        {THEME_OPTIONS.map(({ mode, label, description, Icon }) => {
-          const selected = themeMode === mode;
-          return (
-            <Card
-              key={mode}
-              variant="outlined"
-              sx={{
-                display: 'flex',
-                borderWidth: 2,
-                borderColor: selected ? 'primary.main' : 'divider',
-                bgcolor: selected ? 'action.selected' : 'background.paper',
-                transition: 'border-color 0.15s, background-color 0.15s',
-              }}
-            >
-              <CardActionArea
-                onClick={() => handleThemePick(mode)}
-                sx={{
-                  p: 2.5,
-                  height: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                }}
-              >
-                <Stack spacing={1.25} alignItems="center" textAlign="center">
-                  <Box
-                    sx={{
-                      width: 48,
-                      height: 48,
-                      borderRadius: '50%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      bgcolor: selected ? 'primary.main' : 'action.hover',
-                      color: selected ? 'primary.contrastText' : 'text.secondary',
-                    }}
-                  >
-                    <Icon />
-                  </Box>
-                  <Typography fontWeight={600}>{label}</Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {description}
-                  </Typography>
-                </Stack>
-              </CardActionArea>
-            </Card>
-          );
-        })}
-      </Box>
-      <Typography variant="caption" color="text.secondary" textAlign="center">
-        Now showing the <b>{theme.palette.mode}</b> theme.
-      </Typography>
-    </Stack>
-  );
-
-  const renderFolders = () => (
-    <Stack spacing={2.5} sx={{ width: '100%', maxWidth: 680 }}>
-      <Box textAlign="center">
-        <Typography variant="h4" sx={{ fontWeight: 600 }}>
-          Where&apos;s the good stuff?
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Add the folders that hold your music. Subfolders will be scanned automatically.
-        </Typography>
-      </Box>
-
-      <Card variant="outlined" sx={{ p: 2 }}>
-        <Stack
-          direction="row"
-          alignItems="center"
-          justifyContent="space-between"
-          spacing={1}
-          sx={{ mb: folders.length ? 1.5 : 0 }}
-        >
-          <Stack direction="row" spacing={1} alignItems="center">
-            <FolderRounded color="primary" />
-            <Typography fontWeight={600}>Music Folders</Typography>
-          </Stack>
-          <Button
-            variant="contained"
-            disableElevation
-            size="small"
-            startIcon={<CreateNewFolderRounded />}
-            onClick={handleAddFolder}
-          >
-            Add Folder
-          </Button>
-        </Stack>
-
-        {folders.length === 0 ? (
-          <Box sx={{ py: 3, textAlign: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
-              No folders yet — add one to build your library.
-            </Typography>
-          </Box>
-        ) : (
-          <Stack divider={<Box sx={{ borderBottom: '1px solid', borderColor: 'divider' }} />}>
-            {folders.map(folder => (
-              <Stack
-                key={folder.Id}
-                direction="row"
-                alignItems="center"
-                spacing={1.5}
-                sx={{ py: 1 }}
-              >
-                <FolderRounded fontSize="small" sx={{ color: 'text.secondary', flexShrink: 0 }} />
-                <Typography
-                  variant="body2"
-                  noWrap
-                  title={folder.Uri}
-                  sx={{ fontFamily: 'monospace', fontSize: 12, flex: 1, minWidth: 0 }}
-                >
-                  {folder.Uri}
-                </Typography>
-                <IconButton
-                  size="small"
-                  color="error"
-                  onClick={() => handleRemoveFolder(folder.Id)}
-                  aria-label="Remove folder"
-                >
-                  <DeleteOutlineRounded fontSize="small" />
-                </IconButton>
-              </Stack>
-            ))}
-          </Stack>
-        )}
-      </Card>
-
-      <Typography variant="caption" color="text.secondary" textAlign="center">
-        Supported formats: {SUPPORTED_FORMATS.join(', ')}
-      </Typography>
-    </Stack>
-  );
-
-  const renderScan = () => {
-    const noFolders = folders.length === 0;
-    // A basic scan reports total = new files only, so an already-scanned library reports 0.
-    const sp =
-      scanProgress && scanProgress.total > 0 && typeof scanProgress.processed === 'number'
-        ? scanProgress
-        : null;
-    const hasProgress = sp !== null;
-
-    return (
-      <Stack spacing={3} alignItems="center" textAlign="center" sx={{ maxWidth: 520 }}>
-        <Typography variant="h4" sx={{ fontWeight: 600 }}>
-          {scanDone ? 'Ready to play!' : 'Building your library…'}
-        </Typography>
-
-        <Box sx={{ position: 'relative', display: 'inline-flex' }}>
-          {/* Static full-circle track so a low/partial value doesn't look broken. */}
-          <CircularProgress
-            variant="determinate"
-            value={100}
-            size={160}
-            thickness={2.5}
-            sx={{ color: 'action.hover' }}
-          />
-          <CircularProgress
-            variant={scanDone || hasProgress ? 'determinate' : 'indeterminate'}
-            value={scanDone ? 100 : hasProgress ? percent : 0}
-            size={160}
-            thickness={2.5}
-            sx={{ position: 'absolute', left: 0 }}
-          />
-          <Box
+        {THEME_MODES.map(({ mode, label, icon }) => (
+          <PickCard
+            key={mode}
             sx={{
-              position: 'absolute',
-              inset: 0,
               display: 'flex',
-              flexDirection: 'column',
+              flexDirection: { xs: 'column', sm: 'row' },
               alignItems: 'center',
               justifyContent: 'center',
+              gap: { xs: 0.5, sm: 1.5 },
+              minHeight: 60,
+              p: 1,
             }}
           >
-            {noFolders ? (
-              <LibraryMusicRounded sx={{ fontSize: 40, color: 'text.secondary' }} />
-            ) : sp && !scanDone ? (
-              <>
-                <Typography variant="h4" sx={{ fontWeight: 700, lineHeight: 1 }}>
-                  {sp.processed}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  of {sp.total} tracks
-                </Typography>
-              </>
-            ) : (
-              <>
-                <Typography variant="h4" sx={{ fontWeight: 700, lineHeight: 1 }}>
-                  {trackCount}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  tracks
-                </Typography>
-              </>
-            )}
-          </Box>
-        </Box>
+            <input
+              type="radio"
+              name="theme-mode"
+              checked={shownMode === mode}
+              disabled={!!locked}
+              onChange={() => {
+                setThemeMode(mode);
+                dispatch({ type: 'SET_THEME_MODE', payload: mode });
+              }}
+            />
+            <Icon icon={icon} width="1.5rem" />
+            <Typography component="span">{label}</Typography>
+          </PickCard>
+        ))}
+      </Box>
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        role="status"
+        sx={{ mt: 1, minHeight: '1.5em' }}
+      >
+        {locked && `${state.appTheme.name} only comes in ${locked}.`}
+      </Typography>
 
-        <Typography variant="body2" color="text.secondary">
-          {noFolders
-            ? 'No folders added - you can add music later from Settings.'
-            : scanDone
-              ? `${trackCount} ${trackCount === 1 ? 'track' : 'tracks'} ready to play.`
-              : hasProgress
-                ? `${percent}% - hang tight while we process your tracks.`
-                : 'Reading your library…'}
-        </Typography>
-      </Stack>
-    );
+      <Typography
+        id="onboarding-colour-theme"
+        variant="subtitle1"
+        component="h2"
+        sx={{ fontWeight: 600, mt: 1.5, mb: 1 }}
+      >
+        Colour Theme
+      </Typography>
+      <Box
+        role="radiogroup"
+        aria-labelledby="onboarding-colour-theme"
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)' },
+          gap: 1.5,
+        }}
+      >
+        {themes.map(t => (
+          <PickCard key={t.name}>
+            <input
+              type="radio"
+              name="colour-theme"
+              checked={state.appTheme.name === t.name}
+              onChange={() => dispatch({ type: 'SET_APP_THEME', payload: t })}
+            />
+            <ThemePreview theme={t} mode={previewMode} />
+            <Stack direction="row" alignItems="center" gap={1} sx={{ px: 1.75, minHeight: 44 }}>
+              <Typography component="span" variant="body2" sx={{ flex: 1 }}>
+                {t.name}
+              </Typography>
+              <Icon className="picked" icon={pickedIcon} width={20} />
+            </Stack>
+          </PickCard>
+        ))}
+      </Box>
+    </StepPage>
+  );
+}
+
+function MusicStep() {
+  return (
+    <StepPage
+      title="Where's the good stuff?"
+      text="Add folders from this device, connect a server, or both."
+    >
+      <MusicSourcesSection setup />
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, mb: 3 }}>
+        Subfolders are automatically included. Plays MP3, FLAC, WAV, AAC, OGG, Opus and M4A. Scanning starts when
+        you continue.
+      </Typography>
+      <RowGroup>
+        <SwitchRow
+          icon={folderSyncIcon}
+          title="Watch music folders"
+          description="Rescans automatically when songs are added, edited or removed. Can be slow on network drives."
+          get={getWatchFolders}
+          set={setWatchFolders}
+        />
+      </RowGroup>
+    </StepPage>
+  );
+}
+
+function ScrobblingRow() {
+  const { invokeEventToMainProcess } = useIpc();
+  const [open, setOpen] = useState(false);
+  const [connected, setConnected] = useState<string[]>([]);
+
+  // Read again on close, when the answer may have changed.
+  useEffect(() => {
+    if (open) return;
+    invokeEventToMainProcess('scrobbler-status', undefined)
+      .then(s => setConnected((s as ScrobblerStatus).filter(p => p.connected).map(p => p.label)))
+      .catch(() => undefined);
+  }, [open, invokeEventToMainProcess]);
+
+  return (
+    <>
+      <SettingsRow
+        icon={scrobbleIcon}
+        title="Scrobbling"
+        description={
+          connected.length
+            ? `Connected to ${connected.join(', ')}`
+            : 'Send each song you play to Last.fm, Libre.fm, ListenBrainz or a GNU FM server.'
+        }
+        control={
+          <Button onClick={() => setOpen(true)}>{connected.length ? 'Manage' : 'Connect'}</Button>
+        }
+      />
+      <AppDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Scrobbling"
+        maxWidth="md"
+        actions={
+          <Button variant="contained" onClick={() => setOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        <ScrobblingSettings />
+      </AppDialog>
+    </>
+  );
+}
+
+function OnlineStep() {
+  return (
+    <StepPage
+      title="What can go online?"
+      text="Some quality of life online features you can choose from."
+    >
+      <RowGroup title="Look things up">
+        <SwitchRow
+          icon={lyricsIcon}
+          title="Online lyrics"
+          description="Find missing lyrics via LRCLIB."
+          get={() => getLrclibLookup() === 'on'}
+          set={on => setLrclibLookup(on ? 'on' : 'off')}
+        />
+        <OnlineTagsSettings />
+        <SwitchRow
+          icon={artistIcon}
+          title="Fetch artist images"
+          description="Load artist pictures via TheAudioDB."
+          get={getArtistImageFetchingEnabled}
+          set={setArtistImageFetchingEnabled}
+        />
+      </RowGroup>
+      <RowGroup title="Share what you play">
+        <ScrobblingRow />
+        <SwitchRow
+          icon={<DiscordIcon viewBox="0 0 24 24" className="icon-themed" width={32} height={32} />}
+          title="Discord Presence"
+          description="Show what's you're playing on your Discord profile. Discord needs to be installed and running."
+          get={getDiscordEnabled}
+          set={setDiscordEnabled}
+        />
+      </RowGroup>
+    </StepPage>
+  );
+}
+
+const smartShuffleOn = () => {
+  const s = getSettings();
+  return s.moodAnalysisEnabled && s.smartRecommendationsEnabled && s.smartShuffleEnabled;
+};
+
+/** Smart Shuffle does nothing without the other two, so one switch covers all three here. */
+function setSmartShuffle(on: boolean) {
+  setMoodAnalysisEnabled(on);
+  setSmartRecommendationsEnabled(on);
+  if (on) setSmartShuffleEnabled(true);
+  refreshSmartShuffle();
+  void moodScan.sync();
+}
+
+function PlaybackStep() {
+  const [transitions, setTransitions] = useState(getTransitionSettings);
+  const [normalization, setNormalizationState] = useState(getNormalization);
+  const saveTransitions = (patch: Partial<TransitionSettings>) => {
+    const next = { ...transitions, ...patch };
+    setTransitions(next);
+    setTransitionSettings(next);
   };
 
-  const renderDone = () => (
-    <Stack spacing={3} alignItems="center" textAlign="center" sx={{ maxWidth: 520 }}>
-      <motion.div
-        initial={{ scale: 0.6, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 18 }}
-      >
-        <CheckCircleRounded sx={{ fontSize: 88, color: 'primary.main' }} />
-      </motion.div>
-      <Typography variant="h3" sx={{ fontWeight: 600 }}>
-        You&apos;re all set.
-      </Typography>
-      <Typography variant="body1" color="text.secondary">
-        {skipped
-          ? 'Setup skipped — add music folders any time from Settings to fill your library.'
-          : trackCount > 0
-            ? `${trackCount} ${trackCount === 1 ? 'track' : 'tracks'} catalogued and ready.`
-            : 'Your library is ready. Add music folders from Settings whenever you like.'}
-      </Typography>
-      <Button
-        variant="contained"
-        disableElevation
-        size="large"
-        endIcon={<ArrowForwardRounded />}
-        onClick={() => finish(skipped)}
-        sx={{ mt: 1 }}
-      >
-        Enter XeroTunes
-      </Button>
-    </Stack>
+  return (
+    <StepPage
+      title="How should it play?"
+      text="Playback is already gapless but if need you can enable these advance features."
+    >
+      <RowGroup title="Sound">
+        <SettingsRow
+          icon={crossfadeIcon}
+          titleId="onboarding-crossfade"
+          title="Crossfade"
+          description="Blend the end of each song into the next."
+          control={
+            <ChoiceSelect
+              labelledBy="onboarding-crossfade"
+              value={transitions.auto}
+              choices={AUTO_CHOICES}
+              onChange={auto => saveTransitions({ auto })}
+            />
+          }
+          expanded={transitions.auto !== 'off'}
+        >
+          <SliderSubRow
+            icon={timerIcon}
+            label="Crossfade length"
+            value={transitions.crossfadeSeconds}
+            range={TRANSITION_RANGES.crossfadeSeconds}
+            format={s => `${s} s`}
+            onChange={crossfadeSeconds => setTransitions(t => ({ ...t, crossfadeSeconds }))}
+            onCommit={crossfadeSeconds => saveTransitions({ crossfadeSeconds })}
+          />
+        </SettingsRow>
+        <SettingsRow
+          icon={gaugeIcon}
+          titleId="onboarding-replaygain"
+          title="ReplayGain"
+          description="Play songs at one loudness, from ReplayGain tags or the Quality Checker. Local files only."
+          control={
+            <ChoiceSelect
+              labelledBy="onboarding-replaygain"
+              value={normalization}
+              choices={NORMALIZATION_CHOICES}
+              onChange={next => {
+                setNormalizationState(next);
+                setNormalization(next);
+              }}
+            />
+          }
+        />
+      </RowGroup>
+      <RowGroup title="Listening">
+        <SwitchRow
+          icon={shuffleIcon}
+          title={
+            <>
+              Smart Shuffle
+              <Chip
+                component="span"
+                label="Beta"
+                size="small"
+                color="primary"
+                variant="outlined"
+                sx={{ height: 20, ml: 1 }}
+              />
+            </>
+          }
+          description="Intelligently build/update your queue based on the track you tend to stay more on that perticular mood of time. Also turns on Mood Analysis and Smart Recommendations. requires a 4 MB of machine learning models from essentia.upf.edu (non-commercial licence)."
+          get={smartShuffleOn}
+          set={setSmartShuffle}
+        />
+        <PlaybackHistorySettings />
+        {/* macOS keeps the app running in the Dock when its window closes. */}
+        {process.platform !== 'darwin' && (
+          <SwitchRow
+            icon={closeWindowIcon}
+            title="Close to tray"
+            description="The close button hides the window to the tray and the music keeps playing."
+            get={getCloseToTray}
+            set={setCloseToTray}
+          />
+        )}
+      </RowGroup>
+    </StepPage>
   );
+}
 
-  const renderPanel = () => {
+function DoneStep({
+  scanning,
+  skipped,
+  onJump,
+}: {
+  scanning: boolean;
+  skipped: boolean;
+  onJump: (_step: StepId) => void;
+}) {
+  const { invokeEventToMainProcess } = useIpc();
+  const { state } = useContext(store);
+  const [settings] = useState(getSettings);
+  const [extras, setExtras] = useState<Omit<SetupExtras, 'lockedMode'>>({
+    folders: 0,
+    servers: 0,
+    scrobblers: [],
+  });
+
+  useEffect(() => {
+    Promise.all([
+      invokeEventToMainProcess('get-music-folders', undefined),
+      invokeEventToMainProcess('get-sources', undefined),
+      invokeEventToMainProcess('scrobbler-status', undefined),
+    ])
+      .then(([folders, sources, scrobblers]) =>
+        setExtras({
+          folders: (folders as unknown[]).length,
+          servers: (sources as unknown[]).length,
+          scrobblers: (scrobblers as ScrobblerStatus).filter(p => p.connected).map(p => p.label),
+        })
+      )
+      .catch(() => undefined);
+  }, [invokeEventToMainProcess]);
+
+  const summary = setupSummary(settings, { ...extras, lockedMode: state.appTheme.only });
+  const tracks = state.libraryStats?.songs ?? 0;
+  const ready = `${tracks.toLocaleString()} ${tracks === 1 ? 'track' : 'tracks'} ready to play.`;
+
+  let title = "You're all set.";
+  let text =
+    tracks > 0 ? ready : 'Add music any time from Settings, or drop a folder on the window.';
+  if (scanning) {
+    title = skipped ? title : 'Building your library…';
+    text = skipped
+      ? 'The scan carries on in the background.'
+      : 'You can go in as soon as the scan finishes.';
+  }
+
+  return (
+    <StepPage title={title} text={text}>
+      <Box sx={{ position: 'relative', mt: 12 }}>
+        <Box
+          component="img"
+          src={peekUpSmile}
+          alt=""
+          sx={{
+            position: 'absolute',
+            right: 40,
+            bottom: '100%',
+            mb: '-25px',
+            transform: 'rotate(-3deg)',
+            height: 122,
+            pointerEvents: 'none',
+            userSelect: 'none',
+          }}
+        />
+        {/* Positioned, so it covers the bottom of the picture. */}
+        <Card variant="outlined" sx={{ position: 'relative', bgcolor: 'surfaces.elevated' }}>
+          <List disablePadding>
+            {SETUP_STEPS.map((s, i) => (
+              <ListItem key={s.id} disablePadding divider={i < SETUP_STEPS.length - 1}>
+                <ListItemButton onClick={() => onJump(s.id)}>
+                  <ListItemIcon>
+                    <Icon icon={s.icon} width="2rem" />
+                  </ListItemIcon>
+                  <ListItemText primary={s.label} secondary={summary[s.id]} />
+                  <Icon
+                    icon={chevronRightIcon}
+                    width={20}
+                    style={{ flexShrink: 0, opacity: 0.7 }}
+                  />
+                </ListItemButton>
+              </ListItem>
+            ))}
+          </List>
+        </Card>
+      </Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+        You can customize all of it anytime from Settings!
+      </Typography>
+    </StepPage>
+  );
+}
+
+const Onboarding: React.FC<OnboardingProps> = ({ onFinish }) => {
+  const { invokeEventToMainProcess } = useIpc();
+  const [step, setStep] = useState<StepId>('greeting');
+  /** The side a step slides in from: 1 going forward, -1 going back. 0 to or from the greeting. */
+  const [direction, setDirection] = useState(0);
+  const reducedMotion = useReducedMotion();
+  /** Where "Skip setup" was pressed; Back returns there. */
+  const [skippedFrom, setSkippedFrom] = useState<StepId | null>(null);
+  const skipped = skippedFrom !== null;
+  const index = ORDER.indexOf(step);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Leaving Music again only rescans when the sources have changed.
+  const [scans, setScans] = useState(0);
+  const scanChain = useRef(Promise.resolve());
+  const scannedKey = useRef('');
+  const scanSources = useCallback(async () => {
+    const [folders, sources] = (await Promise.all([
+      invokeEventToMainProcess('get-music-folders', undefined),
+      invokeEventToMainProcess('get-sources', undefined),
+    ])) as { Id: number }[][];
+    const key = [...folders.map(f => `f${f.Id}`), ...sources.map(s => `s${s.Id}`)].join();
+    if (key === scannedKey.current) return;
+    scannedKey.current = key;
+    if (!key) return;
+    const busy = async () =>
+      ((await invokeEventToMainProcess('get-scan-status', undefined)) as { isScanning: boolean })
+        .isScanning;
+    // A dropped folder starts a scan of its own, and a second one is refused.
+    while (await busy()) await new Promise(r => setTimeout(r, 400));
+    // Resolves when the scan finishes, which enables the last page's button.
+    await invokeEventToMainProcess('scan-media', undefined);
+  }, [invokeEventToMainProcess]);
+
+  const startScan = () => {
+    setScans(n => n + 1);
+    scanChain.current = scanChain.current
+      .then(scanSources)
+      .catch(() => undefined)
+      .finally(() => setScans(n => n - 1));
+  };
+
+  const go = (next: StepId, skippedAt: StepId | null = null) => {
+    if (step === 'music') startScan();
+    setSkippedFrom(skippedAt);
+    const target = ORDER.indexOf(next);
+    setDirection(index === 0 || target === 0 ? 0 : Math.sign(target - index));
+    setStep(next);
+  };
+  const skip = () => go('done', step);
+
+  const finish = () => {
+    completeOnboarding({ skipped });
+    onFinish();
+  };
+
+  const stepperIndex = SETUP_STEPS.findIndex(s => s.id === step);
+  const done = step === 'done';
+
+  const renderStep = () => {
     switch (step) {
       case 'greeting':
-        return renderGreeting();
-      case 'theme':
-        return renderTheme();
-      case 'folders':
-        return renderFolders();
-      case 'scan':
-        return renderScan();
+        return <Greeting onStart={() => go('appearance')} onSkip={skip} />;
+      case 'appearance':
+        return <AppearanceStep />;
+      case 'music':
+        return <MusicStep />;
+      case 'online':
+        return <OnlineStep />;
+      case 'playback':
+        return <PlaybackStep />;
       case 'done':
-        return renderDone();
+        return <DoneStep scanning={scans > 0} skipped={skipped} onJump={go} />;
     }
   };
-
-  // ── Footer navigation ─────────────────────────────────────────────────────
-  const renderFooter = () => {
-    if (step === 'greeting' || step === 'done') return null;
-
-    const backTarget: Record<'theme' | 'folders' | 'scan', Step_> = {
-      theme: 'greeting',
-      folders: 'theme',
-      scan: 'folders',
-    };
-    const isScan = step === 'scan';
-    const nextDisabled = isScan && !scanDone;
-
-    const goNext = () => {
-      if (step === 'theme') setStep('folders');
-      else if (step === 'folders') setStep('scan');
-      else if (step === 'scan') setStep('done');
-    };
-
-    return (
-      <Stack
-        direction="row"
-        alignItems="center"
-        justifyContent="space-between"
-        sx={{ width: '100%', maxWidth: 680, mx: 'auto' }}
-      >
-        {/* Keep Skip away from the primary CTA to avoid accidental exits. */}
-        <Stack direction="row" spacing={2} alignItems="center">
-          <Button
-            startIcon={<ArrowBackRounded />}
-            color="inherit"
-            onClick={() => setStep(backTarget[step as 'theme' | 'folders' | 'scan'])}
-          >
-            Back
-          </Button>
-          <Button variant="text" color="inherit" onClick={skipSetup} sx={{ opacity: 0.7 }}>
-            Skip setup
-          </Button>
-        </Stack>
-        <Button
-          variant="contained"
-          disableElevation
-          endIcon={<ArrowForwardRounded />}
-          onClick={goNext}
-          disabled={nextDisabled}
-        >
-          {isScan ? 'Finish' : 'Continue'}
-        </Button>
-      </Stack>
-    );
-  };
-
-  const footerContent = renderFooter();
 
   return (
     <Box
@@ -553,49 +843,74 @@ const Onboarding: React.FC<OnboardingProps> = ({ onFinish }) => {
         zIndex: 5,
       }}
     >
-      {stepperIndex !== undefined && (
+      {stepperIndex >= 0 && (
         <Box sx={{ px: 3, pt: 3, pb: 1 }}>
           <Stepper activeStep={stepperIndex} alternativeLabel sx={{ maxWidth: 680, mx: 'auto' }}>
-            {STEPPER_STEPS.map(label => (
-              <Step key={label}>
-                <StepLabel>{label}</StepLabel>
+            {SETUP_STEPS.map(s => (
+              <Step key={s.id}>
+                <StepLabel>{s.label}</StepLabel>
               </Step>
             ))}
           </Stepper>
-          <Typography variant="caption" color="text.secondary" textAlign="center" display="block">
-            Step {(stepperIndex ?? 0) + 1} of 3
-          </Typography>
         </Box>
       )}
 
-      <Box
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          p: 3,
-        }}
-      >
-        <motion.div
-          key={step}
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28 }}
-          style={{
-            width: '100%',
-            display: 'flex',
-            justifyContent: 'center',
-          }}
+      {/* Keyed, so each step starts at the top with a scrollbar measured for it. */}
+      <Box key={step} sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
+        <Box
+          ref={scrollRef}
+          sx={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', display: 'flex', p: 3 }}
         >
-          {renderPanel()}
-        </motion.div>
+          <motion.div
+            initial={{
+              opacity: 0,
+              ...(!reducedMotion && (direction ? { x: direction * DRILL_X } : { y: 16 })),
+            }}
+            animate={{ opacity: 1, x: 0, y: 0 }}
+            transition={direction ? DRILL : { duration: 0.28 }}
+            // Auto margins centre the greeting; centring the flex box would cut off its top.
+            style={{ width: '100%', height: 'fit-content', margin: index === 0 ? 'auto' : 0 }}
+          >
+            {renderStep()}
+          </motion.div>
+        </Box>
+        <FloatingScrollbar targetRef={scrollRef} />
       </Box>
 
-      {footerContent && <Box sx={{ p: 2 }}>{footerContent}</Box>}
+      {index > 0 && (
+        <Box sx={{ px: 3, py: 2 }}>
+          <Stack
+            direction="row"
+            alignItems="center"
+            sx={{ ...COLUMN, flexWrap: 'wrap', columnGap: 2, rowGap: 1.5 }}
+          >
+            <Button
+              variant="text"
+              color="inherit"
+              startIcon={<ArrowBackRounded />}
+              onClick={() => go(skippedFrom ?? ORDER[index - 1])}
+            >
+              Back
+            </Button>
+            {/* Keep Skip away from the primary CTA to avoid accidental exits. */}
+            {!done && (
+              <Button variant="text" color="inherit" onClick={skip} sx={{ opacity: 0.7 }}>
+                Skip setup
+              </Button>
+            )}
+            <Box sx={{ flex: 1 }} />
+            <ScanStatus waiting={scans > 0} />
+            <Button
+              variant="contained"
+              endIcon={<ArrowForwardRounded />}
+              disabled={done && scans > 0 && !skipped}
+              onClick={() => (done ? finish() : go(ORDER[index + 1]))}
+            >
+              {done ? 'Enter XeroTunes' : 'Continue'}
+            </Button>
+          </Stack>
+        </Box>
+      )}
     </Box>
   );
 };

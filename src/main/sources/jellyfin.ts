@@ -6,7 +6,6 @@
 // differs between them in the Flavour, not in branches here.
 
 import crypto from 'crypto';
-import fs from 'fs';
 import type {
   ConnectInput,
   ConnectResult,
@@ -104,7 +103,7 @@ async function fetchWithTimeout(
   }
 }
 
-const CLIENT_NAME = 'Xero Music Player';
+const CLIENT_NAME = 'XeroTunes';
 
 // The server lists this in its devices, so it should track the real build. Read
 // through a lazy require because a .check.ts imports this module under plain
@@ -113,7 +112,7 @@ let cachedVersion: string | null = null;
 function clientVersion(): string {
   if (cachedVersion === null) {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires, @typescript-eslint/no-require-imports
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       cachedVersion = (require('electron') as typeof import('electron')).app.getVersion();
     } catch {
       cachedVersion = '0.0.0';
@@ -225,7 +224,7 @@ export async function pingServer(
   userId?: string
 ): Promise<{ reachable: boolean; authValid: boolean }> {
   const baseUrl = trimTrailingSlash(rawBaseUrl);
-  let reachable = false;
+  let reachable: boolean;
   let authValid = false;
 
   try {
@@ -297,7 +296,6 @@ export async function listAudioItems(
   const PAGE_SIZE = 500;
   const items: JellyfinAudioItem[] = [];
   let startIndex = 0;
-  let total = 0;
   let done = false;
 
   while (!done) {
@@ -323,7 +321,7 @@ export async function listAudioItems(
       Items: JellyfinAudioItem[];
       TotalRecordCount: number;
     };
-    total = data.TotalRecordCount ?? data.Items.length;
+    const total = data.TotalRecordCount ?? data.Items.length;
     items.push(...data.Items);
     if (onProgress) onProgress(items.length, total);
 
@@ -493,18 +491,6 @@ export function imageUrl(
   return `${baseUrl}/Items/${encodeURIComponent(itemId)}/Images/${type}${qs ? '?' + qs : ''}`;
 }
 
-export async function downloadImage(url: string, destPath: string): Promise<boolean> {
-  try {
-    const res = await fetchWithTimeout(url, { timeoutMs: 15000 });
-    if (!res.ok) return false;
-    const arrayBuffer = await res.arrayBuffer();
-    fs.writeFileSync(destPath, Buffer.from(arrayBuffer));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function ticksToSeconds(ticks?: number | null): number | null {
   if (!ticks || ticks <= 0) return null;
   return Math.round(ticks / 10_000_000);
@@ -575,10 +561,16 @@ export function providerFor(flavour: Flavour): SourceProvider {
     label: flavour.label,
     scheme: flavour.scheme,
     needsAccount: true,
+    credentialParams: ['api_key'],
 
     async connect(input: ConnectInput): Promise<ConnectResult> {
       const baseUrl = await resolveBaseUrl(input.baseUrl);
-      const auth = await authenticateByName(baseUrl, input.username ?? '', input.password ?? '');
+      const auth = await authenticateByName(
+        baseUrl,
+        input.username ?? '',
+        input.password ?? '',
+        input.deviceId
+      );
       return {
         displayName: auth.serverName || input.baseUrl,
         credentials: {
@@ -606,6 +598,10 @@ export function providerFor(flavour: Flavour): SourceProvider {
     downloadUrl(c, remoteId) {
       const { baseUrl, token } = requireCreds(c, flavour);
       return downloadUrl(baseUrl, remoteId, token);
+    },
+
+    loginParams(c) {
+      return { api_key: requireCreds(c, flavour).token };
     },
 
     artUrl(c, track) {

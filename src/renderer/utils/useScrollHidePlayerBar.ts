@@ -1,26 +1,28 @@
 import { useRef, useContext, useCallback } from 'react';
 import { store } from './store';
 
+export const SCROLL_HIDE_THRESHOLD = 250;
+
 /**
  * Returns an `onScroll` handler that hides the player bar when scrolling down
  * past `threshold` px and reveals it when scrolling back up or near the top.
  *
  * Compatible with both react-window `FixedSizeList` (passes `scrollOffset`)
- * and `FixedSizeGrid` (passes `scrollTop`) — supply the correct field via the
+ * and `FixedSizeGrid` (passes `scrollTop`); supply the correct field via the
  * `field` option (default: `'scrollOffset'`).
  *
- * Usage – FixedSizeList:
+ * FixedSizeList:
  *   const onScroll = useScrollHidePlayerBar();
  *   <FixedSizeList onScroll={onScroll} ... />
  *
- * Usage – FixedSizeGrid:
+ * FixedSizeGrid:
  *   const onScroll = useScrollHidePlayerBar({ field: 'scrollTop' });
  *   <FixedSizeGrid onScroll={onScroll} ... />
  */
 export function useScrollHidePlayerBar<T extends Record<string, number>>(
   options: { threshold?: number; field?: keyof T } = {}
 ): (_args: T) => void {
-  const { threshold = 250, field = 'scrollOffset' as keyof T } = options;
+  const { threshold = SCROLL_HIDE_THRESHOLD, field = 'scrollOffset' } = options;
   const { state, dispatch } = useContext(store);
   const lastPos = useRef<number | null>(null);
 

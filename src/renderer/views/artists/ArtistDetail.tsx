@@ -16,7 +16,7 @@ import {
   MenuItem,
 } from '@mui/material';
 import { useParams, useLocation, useNavigate } from 'react-router';
-import { motion, useMotionValue, useSpring } from 'motion/react';
+import { motion, useMotionValue, useSpring, useTransform } from 'motion/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import PageToolbar from '../../components/PageToolbar';
 import SelectionBar, { toEditableTracks, useTrackSelection } from '../../components/SelectionBar';
@@ -26,11 +26,23 @@ import Empty from '../../components/Empty';
 import { useIpc } from '../../state/ipc';
 import { store, Track } from '../../utils/store';
 import { QUERY_KEYS } from '../../constants/queryKeys';
+import { useLeaveWhenEmpty } from '../../utils/useLeaveWhenEmpty';
 import { useScrollHidePlayerBar } from '../../utils/useScrollHidePlayerBar';
 import FloatingScrollbar from '../../components/FloatingScrollbar';
 import { useScrollRestoration } from '../../utils/useScrollRestoration';
 import { Icon } from '@iconify/react';
-import { artPlaceholderSx } from '../../styles/listSx';
+import {
+  artPlaceholderSx,
+  blurredArtSx,
+  detailArtSize,
+  detailArtSx,
+  detailBannerArtBg,
+  detailBannerBg,
+  detailInfoPadSx,
+} from '../../styles/listSx';
+import Marquee from '../../components/Marquee';
+import { formatTotalDuration } from '../../utils/formatDuration';
+import playIcon from '@iconify/icons-fluent/play-24-filled';
 import ChevronDownIcon from '@iconify/icons-fluent/chevron-down-24-filled';
 import AppDialog from '../../components/AppDialog';
 import ImagePreviewDialog from '../../components/ImagePreviewDialog';
@@ -62,14 +74,6 @@ const formatDuration = (seconds: unknown): string => {
   const m = Math.floor(secs / 60);
   const s = Math.floor(secs % 60);
   return `${m}:${s.toString().padStart(2, '0')}`;
-};
-
-const totalDuration = (songs: Track[]): string => {
-  const total = songs.reduce((acc, song) => acc + ((song.Duration as number) || 0), 0);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  if (h > 0) return `${h} hr ${m} mins`;
-  return `${m} mins`;
 };
 
 function formatTrackNumber(trackNumber?: string | number | null): number | null {
@@ -134,7 +138,6 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
       await invokeEventToMainProcess('force-fetch-artist-profile-image', {
         artistId: Number(artistId),
       });
-      // Then refresh all queries so the UI picks up new data
       await queryClient.invalidateQueries({
         queryKey: [QUERY_KEYS.ARTIST_DETAIL, artistId, showAlbumArtist],
       });
@@ -155,6 +158,7 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
   const {
     data: artist,
     isLoading: artistLoading,
+    isSuccess: artistLoaded,
     error: artistError,
   } = useQuery({
     queryKey: [QUERY_KEYS.ARTIST_DETAIL, artistId, showAlbumArtist],
@@ -182,6 +186,7 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
   const {
     data: songs = [],
     isLoading: songsLoading,
+    isSuccess: songsLoaded,
     error: songsError,
   } = useQuery({
     queryKey: [QUERY_KEYS.ARTIST_SONGS, artistId, showAlbumArtist],
@@ -204,6 +209,11 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
       }) as Promise<ArtistAlbum[]>,
     enabled: !!artistId,
   });
+  // The scan's cleanup deletes an artist left with no songs, so the row can be gone too.
+  useLeaveWhenEmpty(
+    (artistLoaded && !artist) || (songsLoaded && songs.length === 0),
+    showAlbumArtist ? '/main_window/album-artists' : '/main_window/artists'
+  );
 
   useEffect(() => {
     dispatch({ type: 'SET_PLAYER_BAR_VISIBLE', payload: true });
@@ -212,28 +222,24 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
   const [isHeaderCondensed, setIsHeaderCondensed] = useState(false);
 
   const condensedTitleSize = isHeaderCondensed ? (isPhone ? 22 : 34) : isPhone ? 30 : 48;
-  const headerHeight = useMotionValue(isHeaderCondensed ? 120 : 210);
-  const imageSize = useMotionValue(isHeaderCondensed ? 80 : 180);
+  const imageSize = useMotionValue(detailArtSize(isPhone, isHeaderCondensed));
   const titleSize = useMotionValue(condensedTitleSize);
 
-  const animatedHeaderHeight = useSpring(headerHeight, {
-    damping: 26,
-    stiffness: 210,
-  });
   const animatedImageSize = useSpring(imageSize, {
     damping: 28,
     stiffness: 220,
   });
+  // Motion only adds px to width/height-type keys; a bare number for minHeight is dropped.
+  const artMinHeight = useTransform(animatedImageSize, v => `${v}px`);
   const animatedTitleSize = useSpring(titleSize, {
     damping: 24,
     stiffness: 200,
   });
 
   useEffect(() => {
-    headerHeight.set(isHeaderCondensed ? 120 : 210);
-    imageSize.set(isHeaderCondensed ? 80 : 180);
+    imageSize.set(detailArtSize(isPhone, isHeaderCondensed));
     titleSize.set(condensedTitleSize);
-  }, [condensedTitleSize, headerHeight, imageSize, isHeaderCondensed, titleSize]);
+  }, [condensedTitleSize, imageSize, isHeaderCondensed, isPhone, titleSize]);
 
   const hasAlbums = albums.length > 0;
   const hasSongs = songs.length > 0;
@@ -263,10 +269,11 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
 
   const artistStats = React.useMemo(() => {
     const parts: string[] = [];
-    if (artist?.AlbumCount) parts.push(`${artist.AlbumCount} albums`);
-    if (artist?.SongCount) parts.push(`${artist.SongCount} songs`);
-    if (songs.length) parts.push(totalDuration(songs));
-    return parts.join(' • ');
+    const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+    if (artist?.AlbumCount) parts.push(count(artist.AlbumCount, 'album'));
+    if (artist?.SongCount) parts.push(count(artist.SongCount, 'song'));
+    if (songs.length) parts.push(formatTotalDuration(songs));
+    return parts.join(' · ');
   }, [artist, songs]);
 
   const handleScroll = useScrollHidePlayerBar<{ scrollTop: number }>({
@@ -384,9 +391,6 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
       sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
     >
       <Box
-        component={motion.div}
-        initial={false}
-        style={{ height: animatedHeaderHeight }}
         sx={{
           position: 'sticky',
           top: 0,
@@ -395,14 +399,15 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
             theme.transitions.create(['padding', 'background-color'], {
               duration: theme.transitions.duration.shortest,
             }),
-          px: 3,
-          py: 1,
-          borderBottom: '1px solid',
-          borderColor: 'divider',
+          overflow: 'hidden',
+          borderRadius: '0.5rem 0 0 0',
+          background: imageSrc ? detailBannerArtBg : detailBannerBg,
         }}
       >
+        {imageSrc && <Box component="img" src={imageSrc} alt="" sx={blurredArtSx} />}
         <Box
           sx={{
+            position: 'relative',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
@@ -410,10 +415,10 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
             height: '100%',
           }}
         >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
             <Box
               component={motion.div}
-              style={{ width: animatedImageSize, height: animatedImageSize }}
+              style={{ width: animatedImageSize, minHeight: artMinHeight }}
               role={imageSrc ? 'button' : undefined}
               tabIndex={imageSrc ? 0 : -1}
               onClick={() => {
@@ -427,9 +432,7 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
                 }
               }}
               sx={{
-                aspectRatio: '1 / 1',
-                borderRadius: 1,
-                overflow: 'hidden',
+                ...detailArtSx,
                 cursor: imageSrc ? 'zoom-in' : 'default',
               }}
             >
@@ -437,7 +440,7 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
                 <img
                   src={imageSrc}
                   alt={artist.Name}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                   onError={e => {
                     e.currentTarget.onerror = null;
                     e.currentTarget.src = placeholderArt(
@@ -456,35 +459,39 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
               )}
             </Box>
 
-            <Box sx={{ minWidth: 0 }}>
-              <motion.span
-                style={{
-                  fontSize: animatedTitleSize,
-                  fontWeight: 800,
-                  color: theme.palette.text.primary,
-                  lineHeight: 1.1,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  display: 'block',
-                }}
-              >
-                {artist.Name}
-              </motion.span>
-              <Typography sx={{ color: 'text.secondary', mt: 0.5, fontSize: 14 }}>
+            <Box sx={{ minWidth: 0, ...detailInfoPadSx }}>
+              <Collapse in={!isHeaderCondensed} timeout={220} collapsedSize={0}>
+                <Typography
+                  variant="caption"
+                  sx={{ color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 1 }}
+                >
+                  {showAlbumArtist ? 'Album Artist' : 'Artist'}
+                </Typography>
+              </Collapse>
+              <Marquee text={artist.Name}>
+                <motion.span
+                  title={artist.Name}
+                  style={{
+                    fontSize: animatedTitleSize,
+                    fontWeight: 800,
+                    color: theme.palette.text.primary,
+                    lineHeight: 1.1,
+                    whiteSpace: 'nowrap',
+                    display: 'block',
+                  }}
+                >
+                  {artist.Name}
+                </motion.span>
+              </Marquee>
+              <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
                 {artistStats || '--'}
               </Typography>
               <Collapse in={!isHeaderCondensed} timeout={220} collapsedSize={0}>
-                <Box sx={{ pt: 0.25 }}>
-                  <Typography sx={{ color: 'text.secondary', fontSize: 12 }}>
-                    {showAlbumArtist ? 'Album Artist' : 'Artist'}
-                  </Typography>
-                  <ButtonGroup
-                    variant="contained"
-                    aria-label="Button group with a nested menu"
-                    sx={{ mt: 0.75 }}
-                  >
-                    <Button onClick={() => handlePlayAll(0)}>▶&nbsp;&nbsp;Play All</Button>
+                <Box sx={{ pt: 1 }}>
+                  <ButtonGroup variant="contained" aria-label="Button group with a nested menu">
+                    <Button startIcon={<Icon icon={playIcon} />} onClick={() => handlePlayAll(0)}>
+                      Play All
+                    </Button>
                     <Button
                       size="small"
                       ref={dropdownButtonRef}
@@ -520,7 +527,7 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
                   disabled={isSyncing}
                   onClick={() => {
                     setMenuAnchorEl(null);
-                    handleSync();
+                    handleSync().catch(err => console.error('[artist] Sync failed:', err));
                   }}
                 >
                   Refresh Artist Info
@@ -584,8 +591,6 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
                   <Box
                     key={album.Id}
                     sx={{
-                      // borderRadius: 0.5,
-                      // border: '1px solid rgba(255,255,255,0.08)',
                       display: 'flex',
                       flexDirection: {
                         xs: 'column',
@@ -765,7 +770,7 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
               ) : (
                 <Box
                   sx={{
-                    borderRadius: 2,
+                    borderRadius: 1,
                     border: '1px solid',
                     borderColor: theme => alpha(theme.palette.text.primary, 0.08),
                     bgcolor: 'background.paper',
@@ -853,7 +858,7 @@ const ArtistDetail: React.FC<ArtistDetailProps> = ({ showAlbumArtist = false }) 
               {orphanTracks.length > 0 && (
                 <Box
                   sx={{
-                    borderRadius: 2,
+                    borderRadius: 1,
                     border: '1px solid',
                     borderColor: theme => alpha(theme.palette.text.primary, 0.08),
                     bgcolor: 'background.paper',

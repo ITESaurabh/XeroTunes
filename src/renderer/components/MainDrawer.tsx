@@ -17,51 +17,30 @@ import {
   styled,
   TooltipProps,
   tooltipClasses,
+  type SxProps,
 } from '@mui/material';
 import SearchBar from './SearchBar';
 import FloatingScrollbar from './FloatingScrollbar';
 import { Link, useMatch, useResolvedPath } from 'react-router';
-import { IconifyIcon, Icon } from '@iconify/react';
-import musicNoteIcon from '@iconify/icons-fluent/music-note-2-24-regular';
-import musicNoteActiveIcon from '@iconify/icons-fluent/music-note-2-24-filled';
-import FavIcon from '@iconify/icons-fluent/heart-24-regular';
-import FavActiveIcon from '@iconify/icons-fluent/heart-24-filled';
-import playlistIcon from '@iconify/icons-fluent/navigation-play-20-regular';
-import playlistActiveIcon from '@iconify/icons-fluent/navigation-play-20-filled';
-import streamIcon from '@iconify/icons-fluent/live-24-regular';
-import streamActiveIcon from '@iconify/icons-fluent/live-24-filled';
-import albumIcon from '@iconify/icons-fluent/cd-16-regular';
-import albumActiveIcon from '@iconify/icons-fluent/cd-16-filled';
-import artistIcon from '@iconify/icons-fluent/mic-24-regular';
-import artistActiveIcon from '@iconify/icons-fluent/mic-24-filled';
-import albumArtistIcon from '@iconify/icons-fluent/book-open-microphone-24-regular';
-import albumArtistActiveIcon from '@iconify/icons-fluent/book-open-microphone-24-filled';
-import foldersIcon from '@iconify/icons-fluent/folder-24-regular';
-import foldersActiveIcon from '@iconify/icons-fluent/folder-24-filled';
-import foldersHierarchyIcon from '@iconify/icons-fluent/document-folder-24-regular';
-import foldersHierarchyActiveIcon from '@iconify/icons-fluent/document-folder-24-filled';
-import genresIcon from '@iconify/icons-fluent/guitar-24-regular';
-import genresActiveIcon from '@iconify/icons-fluent/guitar-24-filled';
-import yearsIcon from '@iconify/icons-fluent/timer-24-regular';
-import yearsActiveIcon from '@iconify/icons-fluent/timer-24-filled';
-import recentIcon from '@iconify/icons-fluent/add-circle-24-regular';
-import recentActiveIcon from '@iconify/icons-fluent/add-circle-24-filled';
-import vinylIcon from '@iconify/icons-fluent/record-24-regular';
-import vinylActiveIcon from '@iconify/icons-fluent/record-24-filled';
+import { Icon } from '@iconify/react';
 import settingsIcon from '@iconify/icons-fluent/settings-24-regular';
 import settingsActiveIcon from '@iconify/icons-fluent/settings-24-filled';
-import { store, LibraryStats } from '../utils/store';
+import { store } from '../utils/store';
+import { DEFAULT_MENU_ORDER, MENU_ITEMS, type MenuItem } from './menuItems';
+import { arrangeMenu, isDivider, visibleMenu } from '../utils/leftMenu';
+import { getLeftMenu, LEFT_MENU_EVENT } from '../utils/LocStoreUtil';
 import { Theme } from '@mui/material/styles';
 import { AnimatePresence, motion } from 'motion/react';
 
-interface MenuItem {
-  title: string;
-  href: string;
-  icon: IconifyIcon | string;
-  iconActive: IconifyIcon | string;
-  divider?: boolean;
-  statKey?: keyof LibraryStats;
-}
+/** Shared with the Help window's topic list. */
+export const navItemSx: SxProps<Theme> = {
+  borderRadius: (theme: Theme) => theme.shape.borderRadius,
+  mb: 1,
+  // Label stays neutral: accent text on the accent tint is too much of one colour.
+  '&.Mui-selected, &.Mui-selected:hover': {
+    bgcolor: 'surfaces.selection',
+  },
+};
 
 interface MainDrawerProps {
   tempDrawer?: boolean;
@@ -80,7 +59,6 @@ const MenuTooltip = styled(({ className, ...props }: TooltipProps) => (
   <Tooltip {...props} classes={{ popper: className }} />
 ))(({ theme }) => ({
   [`& .${tooltipClasses.tooltip}`]: {
-    backgroundColor: theme.palette.background.paper,
     color: theme.palette.text.primary,
     boxShadow: theme.shadows[1],
     fontSize: 16,
@@ -90,108 +68,23 @@ const MenuTooltip = styled(({ className, ...props }: TooltipProps) => (
   },
 }));
 
-const menuItems: MenuItem[] = [
-  {
-    title: 'All Songs',
-    href: '/main_window',
-    icon: musicNoteIcon,
-    iconActive: musicNoteActiveIcon,
-    statKey: 'songs',
-  },
-  {
-    title: 'Favourites',
-    href: '/main_window/favourites',
-    icon: FavIcon,
-    iconActive: FavActiveIcon,
-    statKey: 'favourites',
-  },
-  {
-    title: 'Playlists',
-    href: '/main_window/playlists',
-    icon: playlistIcon,
-    iconActive: playlistActiveIcon,
-    statKey: 'playlists',
-  },
-  {
-    title: 'Streams',
-    href: '/main_window/streams',
-    icon: streamIcon,
-    iconActive: streamActiveIcon,
-    statKey: 'streams',
-  },
-  {
-    title: 'Recently Added',
-    href: '/main_window/recently-added',
-    icon: recentIcon,
-    iconActive: recentActiveIcon,
-    divider: true,
-    statKey: 'recentlyAdded',
-  },
-  {
-    title: 'Albums',
-    href: '/main_window/albums',
-    icon: albumIcon,
-    iconActive: albumActiveIcon,
-    statKey: 'albums',
-  },
-  {
-    title: 'Artists',
-    href: '/main_window/artists',
-    icon: artistIcon,
-    iconActive: artistActiveIcon,
-    statKey: 'artists',
-  },
-  {
-    title: 'Album Artists',
-    href: '/main_window/album-artists',
-    icon: albumArtistIcon,
-    iconActive: albumArtistActiveIcon,
-    divider: true,
-    statKey: 'albumArtists',
-  },
-  {
-    title: 'Folders',
-    href: '/main_window/folders',
-    icon: foldersIcon,
-    iconActive: foldersActiveIcon,
-    statKey: 'folders',
-  },
-  {
-    title: 'Folder Hierarchy',
-    href: '/main_window/folder-hierarchy',
-    icon: foldersHierarchyIcon,
-    iconActive: foldersHierarchyActiveIcon,
-    statKey: 'folders',
-  },
-  {
-    title: 'Genres',
-    href: '/main_window/genres',
-    icon: genresIcon,
-    iconActive: genresActiveIcon,
-    statKey: 'genres',
-  },
-  {
-    title: 'Years',
-    href: '/main_window/years',
-    icon: yearsIcon,
-    iconActive: yearsActiveIcon,
-    divider: true,
-    statKey: 'years',
-  },
-  {
-    title: 'Vinyl Mode',
-    href: '/main_window/vinyl',
-    icon: vinylIcon,
-    iconActive: vinylActiveIcon,
-  },
-];
-
 function MainDrawer({ tempDrawer }: MainDrawerProps) {
   const { state, dispatch } = useContext(store);
   const navScrollRef = React.useRef<HTMLUListElement | null>(null);
   const { isScanningLibrary, isSyncing, scanMode, scanProgress, libraryStats, isMenuExpanded } =
     state;
   const libraryBusy = (isScanningLibrary && scanMode !== 'quick') || isSyncing;
+
+  const [leftMenu, setLeftMenuState] = React.useState(getLeftMenu);
+  React.useEffect(() => {
+    const onChange = () => setLeftMenuState(getLeftMenu());
+    window.addEventListener(LEFT_MENU_EVENT, onChange);
+    return () => window.removeEventListener(LEFT_MENU_EVENT, onChange);
+  }, []);
+  const shown = React.useMemo(
+    () => visibleMenu(arrangeMenu(DEFAULT_MENU_ORDER, leftMenu.order), leftMenu.hidden),
+    [leftMenu]
+  );
 
   // The counts restart at each server, so the label says which one this is.
   const scanLabel = (() => {
@@ -232,6 +125,11 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
           overflow: 'auto',
           overflowX: 'hidden',
           p: 1,
+          pt: 0,
+          // Keeps an item focused by keyboard clear of the search bar and both fades.
+          scrollPadding: '64px 0 16px',
+          // A mask on the phone sheet: the blur strips below show as grey bands on its acrylic.
+          ...(tempDrawer && { maskImage: 'linear-gradient(to top, transparent, black 16px)' }),
           '& ul': { padding: 0 },
           '&::-webkit-scrollbar': { display: 'none' },
           msOverflowStyle: 'none',
@@ -241,8 +139,27 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
         <ListSubheader
           disableGutters
           sx={{
-            borderRadius: 100,
-            backgroundColor: 'background.default',
+            // Plus 7px under the title bar's logo, this matches the 16px below the bar. As list
+            // padding it would push the pinned bar down too.
+            mt: '9px',
+            backgroundColor: 'transparent',
+            // Fades items behind the bar. Ends at the first item, so it shows only on scroll.
+            ...(!tempDrawer && {
+              '&::before': {
+                content: '""',
+                position: 'absolute',
+                inset: '0 -8px -16px',
+                zIndex: -1,
+                pointerEvents: 'none',
+                bgcolor: theme => alpha(theme.palette.background.default, 0.8),
+                backdropFilter: 'blur(6px)',
+                maskImage: 'linear-gradient(to top, transparent, black 16px)',
+                '@media (prefers-reduced-transparency: reduce)': {
+                  bgcolor: 'background.default',
+                  backdropFilter: 'none',
+                },
+              },
+            }),
           }}
         >
           <SearchBar
@@ -251,18 +168,43 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
             toggleDrawer={toggleDrawer}
           />
         </ListSubheader>
-        {menuItems.map((item, index) => (
-          <CustomLink
-            key={index}
-            item={item}
-            stat={item.statKey && libraryStats ? libraryStats[item.statKey] : undefined}
-            showStat={isMenuExpanded}
-            menuExpanded={isMenuExpanded}
-            disabled={libraryBusy}
-          />
-        ))}
+        {shown.map(id => {
+          if (isDivider(id)) return <Divider key={id} sx={{ mb: 1 }} />;
+          const item = MENU_ITEMS.get(id);
+          return (
+            item && (
+              <CustomLink
+                key={id}
+                item={item}
+                stat={item.statKey && libraryStats ? libraryStats[item.statKey] : undefined}
+                showStat={isMenuExpanded}
+                menuExpanded={isMenuExpanded}
+                disabled={libraryBusy}
+              />
+            )
+          );
+        })}
       </List>
-      <List sx={{ flexShrink: 0, p: 1, overflow: 'hidden' }}>
+      {/* Fades items out above Settings; the list's last 16px are empty, so the last item clears
+          it. A mask on the list would stop the search bar's blur from seeing the items. */}
+      {!tempDrawer && (
+        <Box
+          sx={{
+            flexShrink: 0,
+            height: 16,
+            mt: '-16px',
+            position: 'relative',
+            zIndex: 1,
+            pointerEvents: 'none',
+            bgcolor: 'background.default',
+            backdropFilter: 'blur(6px)',
+            maskImage: 'linear-gradient(to bottom, transparent, black)',
+            '@media (prefers-reduced-transparency: reduce)': { backdropFilter: 'none' },
+          }}
+        />
+      )}
+      {/* No bottom padding: Settings' own 8px margin already matches the gap above it. */}
+      <List sx={{ flexShrink: 0, p: 1, pb: 0, overflow: 'hidden' }}>
         {/* Scan progress banner */}
         <AnimatePresence>
           {isScanningLibrary && (
@@ -349,6 +291,7 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
         </AnimatePresence>
         <CustomLink
           item={{
+            id: 'settings',
             title: 'Settings',
             href: '/main_window/settings',
             icon: settingsIcon,
@@ -363,10 +306,11 @@ function MainDrawer({ tempDrawer }: MainDrawerProps) {
 }
 
 function CustomLink({ item, stat, showStat, menuExpanded, disabled, ...props }: CustomLinkProps) {
-  const resolved = useResolvedPath(item.href);
+  const resolved = useResolvedPath(item.href ?? '');
   const isPhone = useMediaQuery(({ breakpoints }: Theme) => breakpoints.down('md'));
   const { dispatch } = useContext(store);
-  const match = useMatch({ path: resolved.pathname, end: item.href === '/main_window' });
+  const routeMatch = useMatch({ path: resolved.pathname, end: item.href === '/main_window' });
+  const match = item.href ? routeMatch : null;
 
   return (
     <>
@@ -379,25 +323,16 @@ function CustomLink({ item, stat, showStat, menuExpanded, disabled, ...props }: 
         disableTouchListener={menuExpanded}
       >
         <ListItemButton
-          component={Link}
+          {...(item.href ? { component: Link, to: item.href } : {})}
           className="no-drag"
-          sx={{
-            borderRadius: theme => theme.shape.borderRadius,
-            mb: 1,
-            // MUI's default selected state is a neutral grey wash, which turns muddy
-            // over a tinted surface. Tint with the primary so the active item reads.
-            '&.Mui-selected, &.Mui-selected:hover': {
-              bgcolor: 'surfaces.selection',
-              color: 'primary.main',
-            },
-          }}
+          sx={navItemSx}
           selected={!!match}
           disabled={disabled}
-          onClick={
-            isPhone ? () => dispatch({ type: 'SET_MENU_EXPANDED', payload: false }) : undefined
-          }
-          to={item.href}
-          {...(props as object)}
+          onClick={() => {
+            item.onOpen?.();
+            if (isPhone) dispatch({ type: 'SET_MENU_EXPANDED', payload: false });
+          }}
+          {...props}
         >
           <ListItemIcon sx={{ mr: -1, color: match ? 'primary.main' : 'text.primary' }}>
             <Icon icon={match ? item.iconActive : item.icon} height={'1.5rem'} />
@@ -411,11 +346,8 @@ function CustomLink({ item, stat, showStat, menuExpanded, disabled, ...props }: 
                 px: 1,
                 py: 0.25,
                 borderRadius: 10,
-                bgcolor: theme =>
-                  match
-                    ? alpha(theme.palette.primary.main, 0.18)
-                    : alpha(theme.palette.text.primary, 0.07),
-                color: match ? 'primary.main' : 'text.secondary',
+                bgcolor: theme => alpha(theme.palette.text.primary, 0.07),
+                color: match ? 'text.primary' : 'text.secondary',
                 fontWeight: 600,
                 minWidth: 24,
                 textAlign: 'center',
@@ -427,7 +359,6 @@ function CustomLink({ item, stat, showStat, menuExpanded, disabled, ...props }: 
           )}
         </ListItemButton>
       </MenuTooltip>
-      {item.divider && <Divider sx={{ mb: 1 }} />}
     </>
   );
 }

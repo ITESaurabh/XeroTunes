@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron';
 import * as sources from '../sources/sync';
 import { getProvider, listProviders } from '../sources/registry';
+import { getSignInProtection, setSignInProtection } from '../modules/SignInProtection';
 
 export function registerSourceIpc(
   mainWin: BrowserWindow,
@@ -10,6 +11,10 @@ export function registerSourceIpc(
 ): void {
   ipcMain.handle('get-sources', () => sources.listSources());
   ipcMain.handle('get-source-providers', () => listProviders());
+  ipcMain.handle('get-sign-in-protection', () => getSignInProtection());
+  ipcMain.handle('set-sign-in-protection', (_e, { enabled }) =>
+    setSignInProtection(enabled === true)
+  );
   ipcMain.handle('check-sources', () => sources.checkSources());
   ipcMain.handle('cancel-sync', () => sources.cancelSync());
   // For a renderer that reloaded mid-sync and so missed 'sync-state'.
@@ -25,7 +30,8 @@ export function registerSourceIpc(
     }
   });
 
-  ipcMain.handle('add-source', async (_e, { type, baseUrl, username, password, token, metadata }) => {
+  ipcMain.handle('add-source', async (_e, args) => {
+    const { type, baseUrl, username, password, token, metadata, skipSync } = args;
     if (!baseUrl || typeof baseUrl !== 'string') {
       return { success: false, error: 'Server address is required' };
     }
@@ -40,10 +46,20 @@ export function registerSourceIpc(
       config: metadata ? { metadata } : undefined,
     });
     // Sync straight away; an empty server in the list looks like a failure.
-    if (result.success) {
+    // Onboarding opts out: a sync locks the other add buttons, and it scans once itself.
+    if (result.success && !skipSync) {
       void sources.syncSource(result.sourceId, mainWin, {
         librarySettings: getLibrarySettings(),
       });
+    }
+    return result;
+  });
+
+  // Syncs too: a server restored from a backup has no tracks yet.
+  ipcMain.handle('sign-in-source', async (_e, { sourceId, username, password, token }) => {
+    const result = await sources.signInAgain(sourceId, { username, password, token });
+    if (result.success) {
+      void sources.syncSource(sourceId, mainWin, { librarySettings: getLibrarySettings() });
     }
     return result;
   });
@@ -60,12 +76,6 @@ export function registerSourceIpc(
     return result;
   });
 
-  // Deliberately no 'library-updated' broadcast: it refreshes the queue snapshot
-  // from the DB, and swapping the playing track's Uri between stream and file
-  // would reload the audio element and restart the song. The renderer
-  // invalidates its own list queries instead.
-  // Lyrics and technical details live on the server, not in a local file; the
-  // renderer asks for them by track id and doesn't need to know that.
   // Fired when a track loads in the player; a no-op for anything already
   // tagged, which is every local track and most remote ones.
   ipcMain.handle('ensure-remote-tags', async (_e, { trackId }) => {
@@ -76,11 +86,17 @@ export function registerSourceIpc(
     return result;
   });
 
+  // Lyrics and technical details live on the server, not in a local file; the
+  // renderer asks for them by track id and doesn't need to know that.
   ipcMain.handle('get-remote-lyrics', (_e, { trackId }) => sources.remoteLyrics(trackId));
   ipcMain.handle('get-remote-track-details', (_e, { trackId }) =>
     sources.remoteTrackDetails(trackId)
   );
 
+  // Deliberately no 'library-updated' broadcast: it refreshes the queue snapshot
+  // from the DB, and swapping the playing track's Uri between stream and file
+  // would reload the audio element and restart the song. The renderer
+  // invalidates its own list queries instead.
   ipcMain.handle('download-track', (_e, { trackId }) =>
     sources.downloadTrack(trackId, getDownloadFolder())
   );

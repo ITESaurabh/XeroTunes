@@ -161,7 +161,11 @@ function lastSyncLabel(at: number | null): string {
   })}`;
 }
 
-export default function MusicSourcesSection() {
+/**
+ * `setup` is onboarding's layout. Adding there doesn't scan: a scan locks these buttons, and
+ * onboarding runs one afterwards.
+ */
+export default function MusicSourcesSection({ setup = false }: { setup?: boolean }) {
   const { invokeEventToMainProcess, sendEventToMainProcess } = useIpc();
   const confirm = useConfirm();
 
@@ -172,6 +176,7 @@ export default function MusicSourcesSection() {
 
   const [expanded, setExpanded] = useState(false);
   const [folders, setFolders] = useState<MusicFolder[]>([]);
+  const [offlineFolders, setOfflineFolders] = useState<number[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [statuses, setStatuses] = useState<Record<number, SourceStatus>>({});
@@ -183,6 +188,8 @@ export default function MusicSourcesSection() {
   const [addOpen, setAddOpen] = useState(false);
   // '' = choosing a type, otherwise the type being configured.
   const [addingType, setAddingType] = useState('');
+  // The server the form is signing in to; null when it adds one.
+  const [signingIn, setSigningIn] = useState<Source | null>(null);
   const [baseUrl, setBaseUrl] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -193,6 +200,12 @@ export default function MusicSourcesSection() {
   // null before the first scan, so "nothing found" isn't shown until one has run.
   const [discovered, setDiscovered] = useState<Discovered[] | null>(null);
   const [scanning, setScanning] = useState(false);
+
+  const checkFolders = useCallback(() => {
+    invokeEventToMainProcess('check-music-folders', undefined)
+      .then(d => setOfflineFolders((d ?? []) as number[]))
+      .catch(() => undefined);
+  }, [invokeEventToMainProcess]);
 
   const refresh = useCallback(() => {
     invokeEventToMainProcess('get-music-folders', undefined)
@@ -208,9 +221,20 @@ export default function MusicSourcesSection() {
     invokeEventToMainProcess('check-sources', undefined)
       .then(d => setStatuses((d ?? {}) as Record<number, SourceStatus>))
       .catch(() => undefined);
-  }, [invokeEventToMainProcess]);
+    checkFolders();
+  }, [invokeEventToMainProcess, checkFolders]);
 
   useEffect(refresh, [refresh]);
+
+  // A drive coming back changes nothing in the library, so no library-updated arrives for it.
+  useEffect(() => {
+    window.addEventListener('focus', checkFolders);
+    ipcRenderer.on('music-folders-changed', checkFolders);
+    return () => {
+      window.removeEventListener('focus', checkFolders);
+      ipcRenderer.removeListener('music-folders-changed', checkFolders);
+    };
+  }, [checkFolders]);
 
   // Folder item counts and server track counts both move on a scan or a sync.
   useEffect(() => {
@@ -229,6 +253,7 @@ export default function MusicSourcesSection() {
   // Fields are reset on open, not on close, for the same reason.
   const openDialog = () => {
     setAddingType('');
+    setSigningIn(null);
     setError(null);
     setBaseUrl('');
     setUsername('');
@@ -236,6 +261,17 @@ export default function MusicSourcesSection() {
     setToken('');
     setMetadata('eager');
     setDiscovered(null);
+    setAddOpen(true);
+  };
+
+  const openSignIn = (source: Source) => {
+    setAddingType(source.Type);
+    setSigningIn(source);
+    setError(null);
+    setBaseUrl(source.BaseUrl ?? '');
+    setUsername(source.Username ?? '');
+    setPassword('');
+    setToken('');
     setAddOpen(true);
   };
 
@@ -262,7 +298,7 @@ export default function MusicSourcesSection() {
   const closeDialog = () => setAddOpen(false);
 
   const handleAddFolder = async () => {
-    await invokeEventToMainProcess('add-music-folder', undefined).catch(() => undefined);
+    await invokeEventToMainProcess('add-music-folder', { skipScan: setup }).catch(() => undefined);
     refresh();
   };
 
@@ -283,14 +319,22 @@ export default function MusicSourcesSection() {
   const handleConnect = async () => {
     setBusy(true);
     setError(null);
-    const res = (await invokeEventToMainProcess('add-source', {
-      type: addingType,
-      baseUrl,
-      username,
-      password,
-      token,
-      metadata,
-    })) as { success: boolean; error?: string };
+    const res = (await (signingIn
+      ? invokeEventToMainProcess('sign-in-source', {
+          sourceId: signingIn.Id,
+          username,
+          password,
+          token,
+        })
+      : invokeEventToMainProcess('add-source', {
+          type: addingType,
+          baseUrl,
+          username,
+          password,
+          token,
+          metadata,
+          skipSync: setup,
+        }))) as { success: boolean; error?: string };
     setBusy(false);
     if (!res?.success) {
       setError(res?.error || 'Could not connect to that server');
@@ -324,6 +368,9 @@ export default function MusicSourcesSection() {
 
   const chosen = providers.find(p => p.type === addingType);
   const total = folders.length + sources.length;
+  const offlineChip = (
+    <Chip component="span" label="Offline" size="small" color="error" sx={{ height: 20 }} />
+  );
 
   /**
    * The icon gutter, then a block holding the text and the actions. They wrap
@@ -376,7 +423,183 @@ export default function MusicSourcesSection() {
     </ListItem>
   );
 
-  return (
+  const addButtons = (
+    <>
+      <Button
+        startIcon={<Icon icon={addFolderIcon} height="1.2rem" />}
+        variant="contained"
+        disableElevation
+        size={setup ? 'medium' : 'small'}
+        disabled={libraryBusy}
+        onClick={e => {
+          e.stopPropagation();
+          void handleAddFolder();
+        }}
+      >
+        Add Folder
+      </Button>
+      <Button
+        startIcon={<Icon icon={addIcon} height="1.2rem" />}
+        variant="outlined"
+        size={setup ? 'medium' : 'small'}
+        disabled={libraryBusy}
+        onClick={e => {
+          e.stopPropagation();
+          openDialog();
+        }}
+      >
+        Add External
+      </Button>
+    </>
+  );
+
+  const rows = (
+    <>
+      {folders.map(folder => {
+        const offline = offlineFolders.includes(folder.Id);
+        return row(
+          `folder-${folder.Id}`,
+          <Icon icon={folderIcon} width="2rem" />,
+          <Box
+            component="span"
+            sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}
+          >
+            {folder.Uri}
+            {offline && offlineChip}
+          </Box>,
+          offline
+            ? "Unplugged, unmounted or empty."
+            : 'Folder on this device',
+          <Button
+            color="error"
+            variant="contained"
+            size="small"
+            disableElevation
+            disabled={libraryBusy}
+            onClick={() => handleRemoveFolder(folder)}
+          >
+            Remove
+          </Button>
+        );
+      })}
+
+      {folders.length > 0 && sources.length > 0 && <Divider sx={{ my: 1 }} />}
+
+      {sources.map(source => {
+        const provider = providers.find(p => p.type === source.Type);
+        const status = statuses[source.Id];
+        return row(
+          `source-${source.Id}`,
+          <Box sx={{ color: provider?.accent, lineHeight: 0 }}>
+            <Icon icon={PROVIDER_ICON[source.Type] ?? serverIcon} width="2rem" />
+          </Box>,
+          // A server being down is the first thing to know about the row,
+          // not a footnote under two lines of detail.
+          <Box
+            component="span"
+            sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}
+          >
+            {source.Name || source.BaseUrl}
+            {status && !status.reachable && offlineChip}
+            {status?.reachable && !status.authValid && (
+              <Chip
+                component="span"
+                label="Sign-in failed"
+                size="small"
+                color="warning"
+                sx={{ height: 20 }}
+              />
+            )}
+          </Box>,
+          <>
+            <Box component="span" sx={{ display: 'block' }}>
+              {provider?.label ?? source.Type} · {source.BaseUrl}
+            </Box>
+            <Box component="span" sx={{ display: 'block' }}>
+              {source.TrackCount} tracks
+              {source.DownloadedCount ? ` · ${source.DownloadedCount} downloaded` : ''} ·{' '}
+              {lastSyncLabel(source.LastSyncedAt)}
+            </Box>
+          </>,
+          <>
+            {provider?.fileTags && (
+              <TextField
+                select
+                size="small"
+                label="Track details"
+                value={source.Metadata ?? 'eager'}
+                disabled={libraryBusy}
+                onChange={e => handleMetadataMode(source, e.target.value)}
+                // Grows to push REMOVE to the right edge, but only so
+                // far: six words don't need half a desktop window.
+                sx={{ minWidth: '11.5rem', maxWidth: '20rem', flex: '1 1 auto' }}
+              >
+                {METADATA_MODES.map(mode => (
+                  <MenuItem key={mode.value} value={mode.value}>
+                    {mode.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+            {status?.reachable && !status.authValid && (
+              <Button
+                variant="contained"
+                size="small"
+                disableElevation
+                disabled={libraryBusy}
+                onClick={() => openSignIn(source)}
+              >
+                Sign In
+              </Button>
+            )}
+            <Button
+              color="error"
+              variant="contained"
+              size="small"
+              disableElevation
+              disabled={libraryBusy}
+              onClick={() => handleRemoveSource(source)}
+            >
+              Remove
+            </Button>
+          </>
+        );
+      })}
+    </>
+  );
+
+  const setupCard = (
+    <Card variant="outlined" sx={{ bgcolor: 'surfaces.elevated' }}>
+      {total > 0 ? (
+        <List disablePadding>{rows}</List>
+      ) : (
+        <Stack alignItems="center" sx={{ pt: 4, px: 3, textAlign: 'center' }}>
+          <Box sx={{ color: 'surfaces.folder', lineHeight: 0, mb: 1.5 }}>
+            <Icon icon={folderIcon} width="2.75rem" />
+          </Box>
+          <Typography>Drop a music folder here</Typography>
+          <Typography variant="body2" color="text.secondary">
+            or add one below
+          </Typography>
+        </Stack>
+      )}
+      <Stack
+        direction="row"
+        sx={{
+          flexWrap: 'wrap',
+          gap: 1,
+          p: 2,
+          ...(total > 0
+            ? { borderTop: '1px solid', borderColor: 'divider' }
+            : { justifyContent: 'center', pb: 4 }),
+        }}
+      >
+        {addButtons}
+      </Stack>
+    </Card>
+  );
+
+  const settingsRows = (
     <>
       <ListItem disableGutters>
         <Accordion
@@ -425,31 +648,7 @@ export default function MusicSourcesSection() {
                 sx={{ flex: '1 1 12rem', minWidth: 0, my: 0 }}
               />
               <Stack direction="row" spacing={1} sx={{ flexShrink: 0, mr: 0.5 }}>
-                <Button
-                  startIcon={<Icon icon={addFolderIcon} height="1.2rem" />}
-                  variant="contained"
-                  disableElevation
-                  size="small"
-                  disabled={libraryBusy}
-                  onClick={e => {
-                    e.stopPropagation();
-                    void handleAddFolder();
-                  }}
-                >
-                  Add Folder
-                </Button>
-                <Button
-                  startIcon={<Icon icon={addIcon} height="1.2rem" />}
-                  variant="outlined"
-                  size="small"
-                  disabled={libraryBusy}
-                  onClick={e => {
-                    e.stopPropagation();
-                    openDialog();
-                  }}
-                >
-                  Add External
-                </Button>
+                {addButtons}
               </Stack>
             </Box>
           </AccordionSummary>
@@ -461,104 +660,7 @@ export default function MusicSourcesSection() {
               </Typography>
             )}
 
-            {folders.map(folder =>
-              row(
-                `folder-${folder.Id}`,
-                <Icon icon={folderIcon} width="2rem" />,
-                folder.Uri,
-                'Folder on this device',
-                <Button
-                  color="error"
-                  variant="contained"
-                  size="small"
-                  disableElevation
-                  disabled={libraryBusy}
-                  onClick={() => handleRemoveFolder(folder)}
-                >
-                  Remove
-                </Button>
-              )
-            )}
-
-            {folders.length > 0 && sources.length > 0 && <Divider sx={{ my: 1 }} />}
-
-            {sources.map(source => {
-              const provider = providers.find(p => p.type === source.Type);
-              const status = statuses[source.Id];
-              return row(
-                `source-${source.Id}`,
-                <Box sx={{ color: provider?.accent, lineHeight: 0 }}>
-                  <Icon icon={PROVIDER_ICON[source.Type] ?? serverIcon} width="2rem" />
-                </Box>,
-                // A server being down is the first thing to know about the row,
-                // not a footnote under two lines of detail.
-                <Box
-                  component="span"
-                  sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}
-                >
-                  {source.Name || source.BaseUrl}
-                  {status && !status.reachable && (
-                    <Chip
-                      component="span"
-                      label="Offline"
-                      size="small"
-                      color="error"
-                      sx={{ height: 20 }}
-                    />
-                  )}
-                  {status?.reachable && !status.authValid && (
-                    <Chip
-                      component="span"
-                      label="Sign-in failed"
-                      size="small"
-                      color="warning"
-                      sx={{ height: 20 }}
-                    />
-                  )}
-                </Box>,
-                <>
-                  <Box component="span" sx={{ display: 'block' }}>
-                    {provider?.label ?? source.Type} · {source.BaseUrl}
-                  </Box>
-                  <Box component="span" sx={{ display: 'block' }}>
-                    {source.TrackCount} tracks
-                    {source.DownloadedCount ? ` · ${source.DownloadedCount} downloaded` : ''} ·{' '}
-                    {lastSyncLabel(source.LastSyncedAt)}
-                  </Box>
-                </>,
-                <>
-                  {provider?.fileTags && (
-                    <TextField
-                      select
-                      size="small"
-                      label="Track details"
-                      value={source.Metadata ?? 'eager'}
-                      disabled={libraryBusy}
-                      onChange={e => handleMetadataMode(source, e.target.value)}
-                      // Grows to push REMOVE to the right edge, but only so
-                      // far: six words don't need half a desktop window.
-                      sx={{ minWidth: '11.5rem', maxWidth: '20rem', flex: '1 1 auto' }}
-                    >
-                      {METADATA_MODES.map(mode => (
-                        <MenuItem key={mode.value} value={mode.value}>
-                          {mode.label}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-                  )}
-                  <Button
-                    color="error"
-                    variant="contained"
-                    size="small"
-                    disableElevation
-                    disabled={libraryBusy}
-                    onClick={() => handleRemoveSource(source)}
-                  >
-                    Remove
-                  </Button>
-                </>
-              );
-            })}
+            {rows}
           </AccordionDetails>
         </Accordion>
       </ListItem>
@@ -597,11 +699,23 @@ export default function MusicSourcesSection() {
           </Button>
         </>
       )}
+    </>
+  );
+
+  return (
+    <>
+      {setup ? setupCard : settingsRows}
 
       <AppDialog
         open={addOpen}
         onClose={closeDialog}
-        title={addingType === '' ? 'Add External Source' : `Add ${chosen?.label ?? 'Server'}`}
+        title={
+          signingIn
+            ? `Sign In to ${signingIn.Name || signingIn.BaseUrl}`
+            : addingType === ''
+              ? 'Add External Source'
+              : `Add ${chosen?.label ?? 'Server'}`
+        }
         maxWidth={addingType ? 'xs' : 'sm'}
         actions={
           addingType === '' ? (
@@ -618,14 +732,18 @@ export default function MusicSourcesSection() {
                   Guide
                 </Button>
               )}
-              <Button onClick={() => setAddingType('')}>Back</Button>
+              {signingIn ? (
+                <Button onClick={closeDialog}>Cancel</Button>
+              ) : (
+                <Button onClick={() => setAddingType('')}>Back</Button>
+              )}
               <Button
                 variant="contained"
                 disableElevation
                 disabled={!baseUrl || busy || (chosen?.needsAccount && (!username || !password))}
                 onClick={handleConnect}
               >
-                {busy ? 'Connecting…' : 'Connect'}
+                {busy ? 'Connecting…' : signingIn ? 'Sign In' : 'Connect'}
               </Button>
             </>
           )
@@ -675,10 +793,11 @@ export default function MusicSourcesSection() {
               helperText={ADDRESS_HINT[addingType]?.helper}
               value={baseUrl}
               onChange={e => setBaseUrl(e.target.value)}
+              disabled={!!signingIn}
               fullWidth
-              autoFocus
+              autoFocus={!signingIn}
             />
-            {chosen?.discoverable && (
+            {chosen?.discoverable && !signingIn && (
               <Box>
                 <Stack direction="row" alignItems="center" justifyContent="space-between">
                   <Typography variant="subtitle2">On your network</Typography>
@@ -745,6 +864,7 @@ export default function MusicSourcesSection() {
               value={username}
               onChange={e => setUsername(e.target.value)}
               fullWidth
+              autoFocus={!!signingIn}
             />
             <TextField
               required={chosen?.needsAccount}
@@ -758,7 +878,7 @@ export default function MusicSourcesSection() {
               }}
               fullWidth
             />
-            {chosen?.fileTags && (
+            {chosen?.fileTags && !signingIn && (
               <TextField
                 select
                 label="Track details"

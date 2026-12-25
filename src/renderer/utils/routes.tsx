@@ -11,6 +11,8 @@ const AllArtists = lazy(() => import('../views/artists/AllArtists'));
 const ArtistDetail = lazy(() => import('../views/artists/ArtistDetail'));
 const Settings = lazy(() => import('../views/Settings'));
 const RecentlyAdded = lazy(() => import('../views/RecentlyAdded'));
+const PlayedSongs = lazy(() => import('../views/PlayedSongs'));
+const History = lazy(() => import('../views/History'));
 const Favourites = lazy(() => import('../views/Favourites'));
 const Playlists = lazy(() => import('../views/Playlists'));
 const PlaylistDetail = lazy(() => import('../views/PlaylistDetail'));
@@ -24,6 +26,8 @@ const Years = lazy(() => import('../views/Years'));
 const YearDetail = lazy(() => import('../views/YearDetail'));
 const LyricStudio = lazy(() => import('../views/LyricStudio'));
 const VinylMode = lazy(() => import('../views/VinylMode'));
+const Queue = lazy(() => import('../views/Queue'));
+const Quality = lazy(() => import('../views/Quality'));
 
 const BigLoader = () => {
   return (
@@ -207,11 +211,60 @@ const routes = [
           </Page>
         ),
       },
+      // Keyed, so moving between them starts each page fresh instead of reusing one.
+      {
+        path: 'most-played',
+        element: (
+          <Page>
+            <PlayedSongs key="most" kind="most" />
+          </Page>
+        ),
+      },
+      {
+        path: 'recently-played',
+        element: (
+          <Page>
+            <PlayedSongs key="recent" kind="recent" />
+          </Page>
+        ),
+      },
+      {
+        path: 'never-played',
+        element: (
+          <Page>
+            <PlayedSongs key="never" kind="never" />
+          </Page>
+        ),
+      },
+      {
+        path: 'history',
+        element: (
+          <Page>
+            <History />
+          </Page>
+        ),
+      },
+      {
+        path: 'queue',
+        element: (
+          <Page>
+            <Queue />
+          </Page>
+        ),
+      },
       {
         path: 'vinyl',
         element: (
           <Page>
             <VinylMode />
+          </Page>
+        ),
+      },
+      {
+        path: 'quality',
+        element: (
+          <Page>
+            <Quality />
           </Page>
         ),
       },

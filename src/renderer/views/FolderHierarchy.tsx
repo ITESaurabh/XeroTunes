@@ -25,10 +25,7 @@ import Empty from '../components/Empty';
 import SelectionBar, { toEditableTracks, useTrackSelection } from '../components/SelectionBar';
 import { useTrackMenu } from '../components/TrackContextMenu';
 import TagEditorDialog, { EditableTrack } from '../components/TagEditorDialog';
-import TrackRow, {
-  TRACK_ROW_H,
-  TRACK_ROW_PHONE_H,
-} from '../components/TrackRow';
+import TrackRow, { TRACK_ROW_H, TRACK_ROW_PHONE_H } from '../components/TrackRow';
 import ViewModeToggle, { GRID_MIN_PX, GRID_GAP, GRID_ICON_REM } from '../components/ViewModeToggle';
 import { useIpc } from '../state/ipc';
 import { store, Track } from '../utils/store';
@@ -125,7 +122,6 @@ const SubFolderCard: React.FC<SubFolderCardProps> = React.memo(
         justifyContent: 'center',
         gap: 1,
         p: 2,
-        borderRadius: 2,
         ...gridCardSx,
         '&:focus-visible': {
           outline: '2px solid',
@@ -373,7 +369,7 @@ const FolderHierarchy: React.FC = () => {
   });
 
   const subfolders = useMemo(() => children?.subfolders ?? [], [children]);
-  const songs = useMemo(() => (children?.songs ?? []) as Track[], [children]);
+  const songs = useMemo(() => children?.songs ?? [], [children]);
 
   const breadcrumb = useMemo(() => buildBreadcrumb(currentPath, roots), [currentPath, roots]);
 
@@ -497,7 +493,9 @@ const FolderHierarchy: React.FC = () => {
   }, [focusTrackId, focusTs, rows]);
 
   const handleOpenAlbum = useCallback(
-    (albumId: string | number) => navigate(`/main_window/albums/${albumId}`),
+    (albumId: string | number) => {
+      navigate(`/main_window/albums/${albumId}`);
+    },
     [navigate]
   );
 
@@ -588,7 +586,7 @@ const FolderHierarchy: React.FC = () => {
     >
       <PageToolbar title="Folder Hierarchy" action={toolbarAction} />
 
-      {/* Breadcrumb bar — wraps on mobile so the path can scroll without
+      {/* Breadcrumb bar: wraps on mobile so the path can scroll without
           getting clipped by the action buttons. */}
       <Box
         sx={{
@@ -632,7 +630,7 @@ const FolderHierarchy: React.FC = () => {
             minWidth: 0,
             overflowX: 'auto',
             overflowY: 'hidden',
-            // Hide scrollbar for cleaner look but keep scrolling.
+            // Slim scrollbar for a cleaner look; the row still scrolls.
             scrollbarWidth: 'thin',
             '&::-webkit-scrollbar': { height: 4 },
             '&::-webkit-scrollbar-thumb': {
