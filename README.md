@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://xerotunes.com"><b>Website</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/ITESaurabh/XeroTunes/releases/latest"><b>Download</b></a>
+  <a href="https://xerotunes.com/#download"><b>Download</b></a>
   &nbsp;·&nbsp;
   <a href="https://xerotunes.com/support">Help &amp; FAQ</a>
   &nbsp;·&nbsp;
@@ -59,65 +59,42 @@ You can easily use your local music collection or your Remote servers like (Jell
 - **Equalizer**: 10 bands, with presets like Bass boost, Vocal and Rock
 - **Tempo**: speed songs up or slow them down without changing the pitch
 - **Themes**: light, dark, or make your own
-- **Mini player** (Windows): right-click a song and choose *Open with XeroTunes*
+- **Mini player**: with the app closed, open a song with XeroTunes from your file manager
 
 ## Download and install
 
-Get the latest version from the
-[Releases page](https://github.com/ITESaurabh/XeroTunes/releases/latest).
-Pick the file for your computer:
+**[Download XeroTunes from the website](https://xerotunes.com/#download).** It
+offers the right file for your computer and lists the
+[system requirements](https://xerotunes.com/support#requirements): Windows 10,
+macOS 12, or 64-bit Linux from Ubuntu 20.04, Debian 10 or Fedora 29 onwards.
 
-| Your computer | File to download |
-|---|---|
-| Windows 10 or 11 | the `Setup.exe` file |
-| Mac with Apple chip (M1 or newer) | the `.dmg` file |
-| Mac with Intel chip | the `.dmg` file marked `x64` or `Intel` |
-| Ubuntu, Debian, Linux Mint, Pop!_OS | the `.deb` file |
-| Fedora, openSUSE, RHEL | the `.rpm` file |
-
-Not sure which Mac you have? Open the Apple menu and choose **About This Mac**.
-The line called *Chip* or *Processor* tells you. Macs need macOS 12 Monterey or
-newer.
-
-### "Windows protected your PC" or "Apple could not verify" warnings
-
-XeroTunes isn't code-signed yet, so your computer doesn't recognise the
-publisher and shows a warning the first time you open it. The app is safe to
-run, and the source code is all in this repository.
-
-[Sponsor](https://github.com/sponsors/ITESaurabh) or
-[donate](https://xerotunes.com/#support) to help: the money goes to developer
-account fees and signing certificates only then for rest of the developement work.
+XeroTunes isn't code-signed yet, so you'll see a warning the first time you
+open it:
 
 - **Windows:** click **More info**, then **Run anyway**.
-- **macOS:** open the app once and close the warning. Then go to **System
-  Settings → Privacy & Security**, scroll down, and click **Open Anyway** next
-  to the XeroTunes message. The website has a
+- **macOS:** follow the
   [step-by-step guide](https://xerotunes.com/blog/macos-first-launch).
 
+### Stable
+
+Prefer GitHub? Pick a file from the
+[latest release](https://github.com/ITESaurabh/XeroTunes/releases/latest):
+
+| Your computer | File |
+|---|---|
+| Windows | `Setup.exe`, or the `win32` `.zip` to run it without installing |
+| Mac with Apple chip (M1 or newer) | the `.dmg` without `intel` in its name |
+| Mac with Intel chip | the `.dmg` ending in `-intel.dmg` |
+| Ubuntu, Debian, Linux Mint, Pop!_OS | `.deb` |
+| Fedora, openSUSE, RHEL | `.rpm` |
+| Other Linux | the `linux` `.zip` |
+
 <details>
-<summary>macOS says the app "is damaged and can't be opened"</summary>
+<summary>Install from the terminal on Linux</summary>
 
-Open the **Terminal** app, paste this line and press Return:
-
-```
-xattr -cr /Applications/XeroTunes*.app
-```
-
-Then open XeroTunes again. This removes the "downloaded from the internet" flag
-that macOS attaches to unsigned apps.
-</details>
-
-### Linux
-
-Builds are for 64-bit Intel/AMD computers only. You need Ubuntu 20.04, Debian
-10, Fedora 29 or newer. Requirements for every system are on the
-[website](https://xerotunes.com/support#requirements).
-
-You can also install from the terminal by pasting the commands for your
-system. Either way, installing adds the XeroTunes package repository, so new
-versions arrive with your system updates (`sudo apt upgrade` or
-`sudo dnf upgrade`).
+Installing this way, or from the `.deb` or `.rpm`, adds the XeroTunes package
+repository, so new versions arrive with your system updates. On openSUSE,
+download the new `.rpm` to update.
 
 **Ubuntu, Debian, Linux Mint, Pop!_OS**
 
@@ -138,16 +115,22 @@ sudo dnf install xerotunes
 ```
 
 dnf asks to import the XeroTunes key, twice; answer `y` both times.
+</details>
 
-**openSUSE:** download the `.rpm`. It installs, but updates mean downloading
-the new file.
+### Beta
 
 <details>
-<summary>Commands for the beta</summary>
+<summary>Try new features early</summary>
 
-The beta installs alongside the regular version.
+XeroTunes Beta is a separate app with its own library, so it installs alongside
+the stable version. Choose **Beta** on the
+[website](https://xerotunes.com/#download), or a release marked **Pre-release**
+on [GitHub](https://github.com/ITESaurabh/XeroTunes/releases).
 
-Ubuntu, Debian, Linux Mint, Pop!_OS:
+To move from the beta to stable, use **Settings → Backup** to back up in the
+beta. Then add your music in XeroTunes and restore the backup there.
+
+**Ubuntu, Debian, Linux Mint, Pop!_OS**
 
 ```sh
 sudo apt update && sudo apt install -y curl
@@ -157,7 +140,7 @@ printf '%s\n' 'Types: deb' 'URIs: https://xerotunes.com/apt/beta/' 'Suites: ./' 
 sudo apt update && sudo apt install -y xerotunes-beta
 ```
 
-Fedora, RHEL:
+**Fedora, RHEL**
 
 ```sh
 printf '%s\n' '[xerotunes-beta]' 'name=XeroTunes Beta' 'baseurl=https://xerotunes.com/rpm/beta/' 'skip_if_unavailable=1' \
@@ -180,7 +163,8 @@ sudo dnf install xerotunes-beta
 
 XeroTunes is free and made by one developer. If it's useful to you, you can
 [sponsor it on GitHub](https://github.com/sponsors/ITESaurabh) or
-[donate through the website](https://xerotunes.com/#support).
+[donate through the website](https://xerotunes.com/#support). The money goes to
+developer account fees and signing certificates first, then to development.
 
 ## Credits
 
