@@ -10,6 +10,7 @@
 
 - Fixed the app's name showing in lowercase on macOS.
 - Fixed the `.rpm` failing to install when XeroTunes Beta is installed.
+- Fixed installing XeroTunes on Windows blanking XeroTunes Beta's taskbar icon. If you have 1.0.0, uninstall it and reinstall to get this fix.
 
 ## [v1.0.0] - 2026-12-25
 
