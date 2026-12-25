@@ -26,7 +26,8 @@ XeroTunes Beta is a separate app with its own library. To move, back up in the b
 - Added scrobbling to Last.fm, Libre.fm and ListenBrainz, and Discord Presence.
 - Added light, dark and high contrast themes, and Customise Theme for making your own.
 - Added a sleep timer, keyboard shortcuts, and a tray icon on Windows and Linux.
-- Added Playback History and Private mode.
+- Added Playback History, with options to show and clear songs that are no longer in your library.
+- Added Private mode, which pauses scrobbling, Playback History and play counts.
 - Added backup and restore.
 
 ## [v0.95.0-beta.1]
